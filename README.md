@@ -19,10 +19,26 @@ Las mismas que Onenie Control, adaptadas a NC, no su modelo de trabajo:
 
 ## Estado
 
-Plan inicial solamente. El plan completo está en
+**Fase 0 (esqueleto) lista para revisión**, en la rama `estructura/esqueleto`:
+
+- Expo ~57 + TypeScript + NativeWind con el tema Couture Luxury
+- Pestañas vacías: Inicio, Pedidos, Agenda, Ventas y Perfil
+- SQLite del celular con el esquema de NC (19 tablas, sin datos)
+- Inicio de sesión contra la PC por Wi-Fi (`/api/operativo/login`, `me`, `logout`)
+
+El plan completo está en
 [`docs/plan-apk-nc-operativo.md`](docs/plan-apk-nc-operativo.md).
-La fase 0 es el esqueleto: Expo + TypeScript + NativeWind, pestañas,
-SQLite vacío y login contra la PC por Wi-Fi.
+Siguiente: fase 1, lectura (Inicio, Pedidos, detalle, Agenda, Listos).
+
+## Comandos
+
+```
+npm install
+npm run typecheck   # tsc --noEmit
+npm run lint        # expo lint
+npm test            # pruebas con datos ficticios
+npm start           # servidor de desarrollo
+```
 
 ## Reglas
 
