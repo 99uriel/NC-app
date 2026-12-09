@@ -1,3 +1,9 @@
+> IMPORTANTE: Claude NO necesita abrir el repo office-8-bit.
+> Todo lo que necesita saber está en este repo, en
+>  (esquema, API, permisos,
+> pantallas, reglas y guía completa). Ese documento es la fuente
+> de verdad. Si algo no está ahí, pregúntale a Uriel.
+
 # Preparativos para Claude — Migración de NC Operativo a APK nativa
 
 ## Para quién es este documento
