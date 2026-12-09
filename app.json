@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "android": {
-      "package": "mx.nancycouture.operativo"
+      "package": "mx.nancycouture.app"
     },
     "plugins": ["expo-router", "expo-sqlite"]
   }
