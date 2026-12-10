@@ -1,4 +1,3 @@
-import type { SQLiteDatabase } from 'expo-sqlite';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
@@ -7,6 +6,7 @@ import type { NcClient, NcUser } from '../api/client';
 import { ApiError, messageForUser } from '../api/errors';
 import { normalizeServerUrl, ServerUrlError } from '../config/serverUrl';
 import { countTables, openDatabase, readServerUrl, saveServerUrl } from '../db';
+import type { Db } from '../db';
 
 type Status = 'loading' | 'signedOut' | 'signedIn';
 
@@ -42,7 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [timezone, setTimezone] = useState<string | null>(null);
   const [tableCount, setTableCount] = useState<number | null>(null);
   const [startupError, setStartupError] = useState<string | null>(null);
-  const db = useRef<SQLiteDatabase | null>(null);
+  const db = useRef<Db | null>(null);
   const client = useRef<NcClient | null>(null);
 
   useEffect(() => {

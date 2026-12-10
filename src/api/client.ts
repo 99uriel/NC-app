@@ -1,6 +1,9 @@
 import { ApiError, kindFromStatus } from './errors';
 import type {
+  ClientHit,
+  ConfigData,
   HomeData,
+  NewOrderPayload,
   NcUser,
   OrderDetail,
   OrderList,
@@ -129,7 +132,11 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
       return session;
     },
     async me(): Promise<SessionInfo> {
-      const session = parseSession(await request('GET', 'me'));
+      const body = await request('GET', 'me');
+      // Sin sesión, el servidor responde 200 sin usuario: para la app es "inicia sesión".
+      const root = (body ?? {}) as Record<string, unknown>;
+      if (!root.user) throw new ApiError('unauthorized', 401, 'Inicia sesión para continuar.');
+      const session = parseSession(body);
       csrf = session.csrf ?? csrf;
       return session;
     },
@@ -149,6 +156,16 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     // Entregas con fecha desde `from` (incluida) hasta `to` (no incluida), de 1 a 31 días.
     async agenda(from: string, to: string): Promise<OrderSummary[]> {
       return (await request('GET', `agenda${queryString({ from, to })}`)) as OrderSummary[];
+    },
+    async config(): Promise<ConfigData> {
+      return (await request('GET', 'config')) as ConfigData;
+    },
+    async searchClients(term: string): Promise<ClientHit[]> {
+      return (await request('GET', `clients/search${queryString({ q: term })}`)) as ClientHit[];
+    },
+    // Crea el pedido. Reenviar el mismo cuerpo (mismo request_key) devuelve el pedido ya creado.
+    async createOrder(payload: NewOrderPayload): Promise<OrderDetail> {
+      return (await request('POST', 'orders', payload)) as OrderDetail;
     },
     async logout(): Promise<void> {
       try {

@@ -114,3 +114,34 @@ export interface OrderQuery {
   state?: string;
   page?: number;
 }
+
+export type LocationKind = 'pending' | 'ready' | 'other';
+
+export interface ConfigData {
+  locations: { id: number; code: string; label: string; kind: LocationKind; active: number | boolean }[];
+  catalog: { id: number; name: string; active: number | boolean }[];
+  workers: { id: number; name: string; role: Role }[];
+}
+
+export interface ClientHit {
+  id: number;
+  name: string;
+  phone: string;
+}
+
+export type PaymentKind = 'complete' | 'advance' | 'pending';
+export type PaymentMethod = 'cash' | 'transfer';
+
+// Cuerpo de POST /api/operativo/orders. Se guarda tal cual en la cola de envíos: el servidor
+// reconoce un reintento por request_key y por el contenido exacto (hash del JSON).
+export interface NewOrderPayload {
+  client: { id: number | null; name: string; phone: string; confirm_new: boolean; measurements?: string };
+  items: { description: string; quantity: number; unit_minor: number; catalog_id: number | null }[];
+  garments: string[];
+  due_local: string;
+  notes: string;
+  schedule_reason: string;
+  location_id: number | null;
+  payment: { kind: PaymentKind; method: PaymentMethod; amount_minor: number };
+  request_key: string;
+}

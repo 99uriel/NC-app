@@ -31,6 +31,8 @@ Las mismas que Onenie Control, adaptadas a NC, no su modelo de trabajo:
 - Las pestañas se ocultan si el usuario no tiene el permiso; el servidor lo valida igual
 - Solo consulta, con la PC en línea. Escribir y trabajar sin conexión llega en las fases 2 y 3
 
+**Fase 2 (escribir y sin conexión)**: en curso en `estructura/escritura-offline`. Ya está la base (caché, cola de envíos, sincronización, reglas del pedido nuevo); faltan las pantallas. Ver [`docs/traspaso-claude-code.md`](docs/traspaso-claude-code.md).
+
 El plan completo está en
 [`docs/plan-apk-nc-operativo.md`](docs/plan-apk-nc-operativo.md).
 

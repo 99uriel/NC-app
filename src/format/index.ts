@@ -105,3 +105,43 @@ export function stageLabel(order: Pick<OrderSummary, 'state' | 'production_stage
 export function isDone(state: OrderState): boolean {
   return state === 'ready' || state === 'delivered';
 }
+
+// Fecha y hora de pared en la zona del taller. Sin conexión no hay servidor que las diga: se
+// calculan con el reloj del celular. Si Intl no soporta la zona, se usa UTC-6, que es la hora de
+// Monterrey todo el año (México ya no cambia de horario).
+export function zonedParts(now: Date, timezone: string | null): { day: string; minutes: number } {
+  try {
+    if (timezone && typeof Intl !== 'undefined') {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(now);
+      const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+      const day = `${get('year')}-${get('month')}-${get('day')}`;
+      if (/^\d{4}-\d\d-\d\d$/.test(day)) return { day, minutes: Number(get('hour')) * 60 + Number(get('minute')) };
+    }
+  } catch {
+    // cae al respaldo
+  }
+  const shifted = new Date(now.getTime() - 6 * 3600 * 1000);
+  return { day: shifted.toISOString().slice(0, 10), minutes: shifted.getUTCHours() * 60 + shifted.getUTCMinutes() };
+}
+
+// Día de calendario ("2026-12-09") de `now` en la zona del taller.
+export function dayInZone(now: Date, timezone: string | null): string {
+  return zonedParts(now, timezone).day;
+}
+
+// "450", "450.5", "1,200.25" -> centavos. Null si no es un importe válido (hasta 2 decimales).
+export function cents(value: string): number | null {
+  const text = value.trim().replace(/,/g, '');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
+  const [whole, decimal = ''] = text.split('.');
+  const amount = Number(whole) * 100 + Number(decimal.padEnd(2, '0'));
+  return Number.isSafeInteger(amount) ? amount : null;
+}

@@ -100,6 +100,88 @@ maybe('contrato con el servidor real', () => {
       expect(Array.isArray(detail.movements)).toBe(true);
     });
 
+    // Próximo día hábil (lunes a viernes) a las 12:00, para respetar el horario del taller.
+    const nextWorkday = (day: string): string => {
+      const date = new Date(`${day}T12:00:00Z`);
+      do date.setUTCDate(date.getUTCDate() + 1);
+      while ([0, 6].includes(date.getUTCDay()));
+      return `${date.toISOString().slice(0, 10)}T12:00`;
+    };
+    const newOrder = (due: string, key: string, over: Record<string, unknown> = {}) => ({
+      client: { id: null, name: 'Clienta Contrato', phone: '8100000099', confirm_new: false, measurements: 'Cintura: 68 cm' },
+      items: [{ description: 'Ajuste de contrato', quantity: 1, unit_minor: 45000, catalog_id: null }],
+      garments: ['Vestido de contrato'],
+      due_local: due,
+      notes: '',
+      schedule_reason: '',
+      location_id: null,
+      payment: { kind: 'advance', method: 'cash', amount_minor: 20000 },
+      request_key: key,
+      ...over,
+    });
+
+    it('config trae ubicaciones y catálogo', async () => {
+      const config = await client.config();
+      expect(config.locations.map((l) => l.code)).toEqual(expect.arrayContaining(['DEMO-01', 'DEMO-02']));
+      expect(Array.isArray(config.catalog)).toBe(true);
+      expect(Array.isArray(config.workers)).toBe(true);
+    });
+
+    it('clients/search encuentra clientas por nombre y exige 2 letras', async () => {
+      const hits = await client.searchClients('práctica');
+      expect(hits.map((c) => c.name).sort()).toEqual(['Clienta de práctica A', 'Clienta de práctica B']);
+      expect(hits[0]).toEqual(expect.objectContaining({ id: expect.any(Number), phone: expect.stringMatching(/^\d{10}$/) }));
+      expect(await client.searchClients('p')).toEqual([]);
+    });
+
+    it('createOrder crea el pedido y reenviar la misma clave no lo duplica', async () => {
+      const { day } = await client.home();
+      const payload = newOrder(nextWorkday(day), 'nc-contrato-pedido-0001') as never;
+      const first = await client.createOrder(payload);
+      expect(first.folio).toMatch(/^NC-\d{6}$/);
+      expect(first.state).toBe('pending');
+      expect(first.total_minor).toBe(45000);
+      expect(first.paid_minor).toBe(20000);
+      expect(first.balance_minor).toBe(25000);
+      expect(first.garments.map((g) => g.label)).toEqual(['Vestido de contrato']);
+      expect(first.measurements).toBe('Cintura: 68 cm');
+
+      const again = await client.createOrder(payload); // el reintento de la cola
+      expect(again.id).toBe(first.id);
+      const named = await client.orders({ q: 'Clienta Contrato' });
+      expect(named.orders).toHaveLength(1);
+    });
+
+    it('la misma clave con otro contenido da conflict', async () => {
+      const { day } = await client.home();
+      const due = nextWorkday(day);
+      const key = 'nc-contrato-pedido-0002';
+      await client.createOrder(newOrder(due, key, { client: { id: null, name: 'Clienta Dos', phone: '8100000098', confirm_new: false, measurements: '' } }) as never);
+      const error = await client
+        .createOrder(newOrder(due, key, { client: { id: null, name: 'Clienta Dos', phone: '8100000098', confirm_new: false, measurements: '' }, notes: 'cambió' }) as never)
+        .catch((e) => e);
+      expect(error.kind).toBe('conflict');
+    });
+
+    it('una clienta repetida sin confirmar da conflict y con confirm_new se crea', async () => {
+      const { day } = await client.home();
+      const due = nextWorkday(day);
+      const dup = { id: null, name: 'Clienta de práctica A', phone: '8100000097', confirm_new: false, measurements: '' };
+      const error = await client.createOrder(newOrder(due, 'nc-contrato-pedido-0003', { client: dup }) as never).catch((e) => e);
+      expect(error.kind).toBe('conflict');
+      expect(error.message).toMatch(/Ya hay un cliente/);
+      const created = await client.createOrder(newOrder(due, 'nc-contrato-pedido-0004', { client: { ...dup, confirm_new: true } }) as never);
+      expect(created.folio).toMatch(/^NC-/);
+    });
+
+    it('datos inválidos dan invalid y fuera de horario da 422 (server)', async () => {
+      const { day } = await client.home();
+      const bad = await client.createOrder(newOrder(nextWorkday(day), 'nc-contrato-pedido-0005', { client: { id: null, name: 'X', phone: '123', confirm_new: false, measurements: '' } }) as never).catch((e) => e);
+      expect(bad.kind).toBe('invalid');
+      const late = await client.createOrder(newOrder(`${nextWorkday(day).slice(0, 10)}T22:00`, 'nc-contrato-pedido-0006') as never).catch((e) => e);
+      expect(late.status).toBe(422);
+    });
+
     it('un folio inexistente da not_found', async () => {
       const error = await client.order(999999).catch((e) => e);
       expect(error).toBeInstanceOf(ApiError);
