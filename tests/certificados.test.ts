@@ -5,7 +5,7 @@
 // Confía solo en la autoridad de NC y revisa que el certificado sea de la dirección exacta.
 // Necesita bash y openssl (en Windows, Git Bash); si no están, se salta.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -72,7 +72,8 @@ maybe('autoridad local de NC', () => {
     const elsewhere = join(root, 'otra-ip');
     run('autoridad', elsewhere);
     // Misma autoridad que la APK: se copia y se firma para otra IP.
-    execFileSync('cp', [join(nc, 'nc-ca.pem'), join(nc, 'nc-ca-clave.pem'), elsewhere]);
+    // Con Node y no con `cp`, que no existe en PowerShell.
+    for (const file of ['nc-ca.pem', 'nc-ca-clave.pem']) copyFileSync(join(nc, file), join(elsewhere, file));
     run('servidor', elsewhere, '192.168.1.77');
     expect(await connect(elsewhere, join(nc, 'nc-ca.pem'))).toBe('ERR_TLS_CERT_ALTNAME_INVALID');
   });
