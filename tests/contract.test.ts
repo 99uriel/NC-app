@@ -182,6 +182,30 @@ maybe('contrato con el servidor real', () => {
       expect(late.status).toBe(422);
     });
 
+    it('cobro: folio de $600, abono de $300 por transferencia y reintento sin duplicar', async () => {
+      const { day } = await client.home();
+      const created = await client.createOrder(
+        newOrder(nextWorkday(day), 'nc-contrato-pedido-0007', {
+          client: { id: null, name: 'Clienta Cobro', phone: '8100000096', confirm_new: false, measurements: '' },
+          items: [{ description: 'Ajuste de cobro', quantity: 1, unit_minor: 60000, catalog_id: null }],
+          payment: { kind: 'pending', method: 'cash', amount_minor: 0 },
+        }) as never,
+      );
+      expect(created.balance_minor).toBe(60000);
+      const payload = { kind: 'partial' as const, method: 'transfer' as const, amount_minor: 30000, reference: '', version: created.version, request_key: 'nc-contrato-cobro-0001' };
+      const paid = await client.addPayment(created.id, payload);
+      const again = await client.addPayment(created.id, payload); // reintento tras perder la respuesta
+      for (const order of [paid, again]) {
+        expect(order.paid_minor).toBe(30000);
+        expect(order.balance_minor).toBe(30000);
+        expect(order.payments).toHaveLength(1);
+        expect(order.payments?.[0]).toEqual(expect.objectContaining({ amount_minor: 30000, method: 'transfer', kind: 'partial' }));
+      }
+      // Misma clave con otro importe: conflicto. Versión vieja con otra clave: conflicto.
+      expect((await client.addPayment(created.id, { ...payload, amount_minor: 100 }).catch((e) => e)).kind).toBe('conflict');
+      expect((await client.addPayment(created.id, { ...payload, request_key: 'nc-contrato-cobro-0002' }).catch((e) => e)).kind).toBe('conflict');
+    });
+
     it('un folio inexistente da not_found', async () => {
       const error = await client.order(999999).catch((e) => e);
       expect(error).toBeInstanceOf(ApiError);

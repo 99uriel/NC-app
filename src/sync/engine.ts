@@ -9,8 +9,9 @@ import { readMeta, saveLastSync, writeMeta } from '../db/meta';
 import type { Db } from '../db/types';
 import { cachedOpenOrderIds, clearCache, detailAge, saveConfig, saveDetail, saveSummaries } from './cache';
 import { markAttempt, markFailed, markSent, MAX_ATTEMPTS, pendingItems } from './outbox';
+import { listPending, sendPayment } from './payments';
 
-export type SyncApi = Pick<NcClient, 'me' | 'config' | 'orders' | 'order' | 'createOrder'>;
+export type SyncApi = Pick<NcClient, 'me' | 'config' | 'orders' | 'order' | 'createOrder' | 'addPayment'>;
 
 export interface SyncOptions {
   db: Db;
@@ -28,6 +29,8 @@ export interface SyncResult {
   sent: number;
   rejected: number;
   conflicts: number;
+  // Cobros por confirmar que la PC confirmó en esta vuelta.
+  payments: number;
   pulled: boolean;
   // Por qué se detuvo antes de terminar, si pasó: sin conexión, PC ocupada u otro error.
   stoppedBy: 'offline' | 'busy' | 'error' | null;
@@ -71,7 +74,7 @@ function stopReason(error: ApiError): 'offline' | 'busy' | 'error' {
 
 export async function syncAll(options: SyncOptions): Promise<SyncResult> {
   const { db, api, userId, now = () => new Date(), pull = true, concurrency = 4, freshMs = 10 * 60 * 1000 } = options;
-  const result: SyncResult = { sent: 0, rejected: 0, conflicts: 0, pulled: false, stoppedBy: null };
+  const result: SyncResult = { sent: 0, rejected: 0, conflicts: 0, payments: 0, pulled: false, stoppedBy: null };
   const stamp = () => now().toISOString();
 
   await claimCache(db, userId);
@@ -117,6 +120,18 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
         await markFailed(db, item.id, 'rejected', error.message, stamp());
         result.rejected += 1;
       }
+    }
+  }
+
+  // 1b) Cobros por confirmar, con su cuerpo original: la PC no los duplica.
+  for (const pending of await listPending(db, userId)) {
+    if (pending.error) continue; // rechazado: espera revisión
+    const sent = await sendPayment(db, api, pending, stamp());
+    if (sent.status === 'sent') result.payments += 1;
+    if (sent.status === 'pending') {
+      result.stoppedBy = stopReason(sent.error);
+      result.error = sent.error.message;
+      return result;
     }
   }
 

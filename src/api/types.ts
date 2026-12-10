@@ -107,6 +107,17 @@ export interface OrderDetail extends OrderSummary {
   paid_minor?: number;
   balance_minor?: number;
   movements?: Movement[]; // requiere orders.change o reports.read
+  payments?: Payment[]; // requiere permisos de cobro o reportes
+}
+
+export interface Payment {
+  id: number;
+  amount_minor: number;
+  method: PaymentMethod;
+  kind: 'complete' | 'advance' | 'partial' | 'settlement';
+  received_at: string;
+  reference: string;
+  reversed_at: string | null;
 }
 
 export interface OrderQuery {
@@ -143,5 +154,16 @@ export interface NewOrderPayload {
   schedule_reason: string;
   location_id: number | null;
   payment: { kind: PaymentKind; method: PaymentMethod; amount_minor: number };
+  request_key: string;
+}
+
+// Cuerpo de POST /api/operativo/orders/:id/payment. version es la del pedido al capturar: si
+// cambió, la PC responde 409. Reenviar el mismo cuerpo (misma request_key) no duplica el cobro.
+export interface PaymentPayload {
+  kind: 'partial' | 'settlement';
+  method: PaymentMethod;
+  amount_minor: number;
+  reference: string;
+  version: number;
   request_key: string;
 }

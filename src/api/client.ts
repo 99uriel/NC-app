@@ -4,6 +4,7 @@ import type {
   ConfigData,
   HomeData,
   NewOrderPayload,
+  PaymentPayload,
   NcUser,
   OrderDetail,
   OrderList,
@@ -166,6 +167,10 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     // Crea el pedido. Reenviar el mismo cuerpo (mismo request_key) devuelve el pedido ya creado.
     async createOrder(payload: NewOrderPayload): Promise<OrderDetail> {
       return (await request('POST', 'orders', payload)) as OrderDetail;
+    },
+    // Registra un cobro. Reenviar el mismo cuerpo devuelve el pedido sin duplicar el cobro.
+    async addPayment(orderId: number, payload: PaymentPayload): Promise<OrderDetail> {
+      return (await request('POST', `orders/${orderId}/payment`, payload)) as OrderDetail;
     },
     async logout(): Promise<void> {
       try {
