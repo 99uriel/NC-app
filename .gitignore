@@ -2,11 +2,9 @@
 node_modules/
 .expo/
 dist/
-android/build/
-android/app/build/
-android/.gradle/
-ios/build/
-ios/Pods/
+# Se generan con `npx expo prebuild` (traen el certificado de la autoridad): no se suben.
+/android/
+/ios/
 *.log
 
 # Local

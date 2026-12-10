@@ -1,0 +1,188 @@
+# Guía de la prueba en ROCKET y el Motorola
+
+Paso a paso para probar la Fase 3 en la PC y en el celular. Todo es gratis y usa **datos
+inventados**: la prueba corre en una **copia** de Office 8-Bit, nunca en la base real.
+
+Copia y pega los comandos tal cual. Donde dice `192.168.1.50`, pon la IP real de ROCKET
+(paso 4). Si algo marca error, detente y mándale a Claude el texto completo del error.
+
+Ya se probó en la nube con una copia de Office 8-Bit (servidor real, datos inventados):
+prueba de contrato por HTTP y por HTTPS, 18 de 18; un certificado de otra autoridad se rechaza;
+sin cifrar no responde. Lo que falta es lo que solo se puede hacer en la PC y en el Motorola.
+
+## 0. Antes de empezar
+
+- PC encendida, Motorola con su cable USB.
+- En PowerShell revisa que respondan (si alguno falla, se instala primero; todos son gratis):
+  ```
+  git --version
+  node -v
+  python --version
+  ```
+- **Android Studio** (gratis, ~1 GB). Si no lo tienes: descárgalo de developer.android.com,
+  instálalo con las opciones de siempre y ábrelo una vez para que baje el "Android SDK".
+- En el Motorola, activa la **depuración USB**: Ajustes → Acerca del teléfono → toca 7 veces
+  "Número de compilación" → regresa a Ajustes → Sistema → Opciones de desarrollador →
+  "Depuración por USB".
+
+## 1. Bajar la última versión de la app
+
+En PowerShell, dentro de tu carpeta de NC-app:
+
+```
+git fetch origin estructura/fase3-corte
+git checkout estructura/fase3-corte
+npm ci
+npx tsc --noEmit
+npx jest
+```
+
+`npx jest` debe terminar con algo como `172 passed` (16 se saltan; es normal).
+
+## 2. Copia de prueba de Office 8-Bit (la base real no se toca)
+
+1. **Cierra** Office 8-Bit si está abierto.
+2. Copia la carpeta de office-8-bit **sin** `Datos NC` (ahí vive la base real):
+   ```
+   robocopy "CARPETA-DE-OFFICE-8-BIT" "D:\NC-prueba\office-8-bit" /E /XD "Datos NC" .git
+   ```
+   Cambia `CARPETA-DE-OFFICE-8-BIT` por la ruta donde la tienes.
+3. Comprueba que **no** exista `D:\NC-prueba\office-8-bit\Datos NC`.
+
+Desde aquí, todo el servidor de prueba corre en `D:\NC-prueba\office-8-bit`.
+
+## 3. Prueba de contrato (por HTTP, en la misma PC)
+
+Ventana A (servidor de prueba):
+
+```
+cd D:\NC-prueba\office-8-bit
+python server.py
+```
+
+Ventana B (en la carpeta de NC-app):
+
+```
+$env:NC_CONTRACT_URL="http://127.0.0.1:8080"
+npm run test:contract
+```
+
+Debe decir `18 passed`. Esta prueba también crea en la copia la cuenta ficticia
+`admin-prueba` con contraseña `contraseña-ficticia-123`, que usaremos en el celular.
+
+Cierra el servidor de la ventana A con `Ctrl + C`.
+
+> Si la corres dos veces seguidas sin reiniciar el servidor, 3 pruebas fallan porque el modo
+> demo conserva los pedidos de la primera vuelta. Reinicia el servidor y vuelve a correrla.
+
+## 4. Certificado (en Git Bash)
+
+1. Saca la IP de ROCKET: en PowerShell `ipconfig`, línea "Dirección IPv4" del adaptador de red
+   que usas (ejemplo `192.168.1.50`). Resérvala en el módem (reserva DHCP) para que no cambie.
+2. Abre **Git Bash** en la carpeta de NC-app y crea la autoridad (**solo una vez en la vida**):
+   ```
+   scripts/certificados/nc-certificados.sh autoridad /d/NC-certificados
+   ```
+3. Firma el certificado de ROCKET con su IP:
+   ```
+   scripts/certificados/nc-certificados.sh servidor /d/NC-certificados 192.168.1.50
+   ```
+4. Copia `D:\NC-certificados\nc-ca-clave.pem` a una USB que guardes aparte. Nunca a GitHub ni a
+   WhatsApp ni al correo.
+
+## 5. Servidor de prueba con HTTPS
+
+Ventana A:
+
+```
+cd D:\NC-prueba\office-8-bit
+python server.py --nc-origen 'https://192.168.1.50:8443' --nc-ip '192.168.1.50' --nc-cert 'D:\NC-certificados\servidor.pem' --nc-clave 'D:\NC-certificados\servidor-clave.pem'
+```
+
+- Debe decir `Tablero Nancy Couture disponible en https://192.168.1.50:8443`.
+- Si Windows pregunta por el firewall: permite **solo "Redes privadas"**. No marques "públicas".
+- Con HTTPS la PC ya no deja crear la primera cuenta por la red: por eso se creó en el paso 3.
+
+## 6. Armar la APK e instalarla (PowerShell, carpeta de NC-app)
+
+Conecta el Motorola por USB y acepta "Permitir depuración USB" en el celular.
+
+```
+$env:JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"
+$env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
+$env:Path="$env:ANDROID_HOME\platform-tools;$env:Path"
+adb devices
+```
+
+`adb devices` debe mostrar el Motorola como `device`. Luego:
+
+```
+$env:NC_CA_CERT="D:\NC-certificados\nc-ca.pem"
+$env:NC_SERVER_HOST="192.168.1.50"
+npx expo prebuild --platform android
+npx expo run:android --variant release
+```
+
+La primera vez tarda (baja herramientas). Al terminar, la app se abre sola en el Motorola.
+
+- La carpeta `android` que se crea no se sube a GitHub (está excluida).
+- Esta APK de prueba va firmada con la llave de pruebas. Antes de repartirla a las colaboradoras
+  se crea la llave definitiva (gratis); eso va después.
+
+## 7. Pruebas en el Motorola (celular en el mismo wifi que ROCKET)
+
+1. Dirección de la PC: `https://192.168.1.50:8443`. Usuario `admin-prueba`, contraseña
+   `contraseña-ficticia-123`.
+2. **Bloqueo:** al abrir y al volver a la app pide huella, patrón o PIN.
+
+### Cobro (lo principal)
+
+1. **Nuevo pedido** con una clienta inventada ("Clienta Prueba", teléfono `5500000000`),
+   total **$600**, pago **"Paga al entregar"**.
+2. Abre el folio → **Registrar cobro** → importe `300`, **Transferencia** → guardar.
+3. En el celular: pagado **$300**, saldo **$300**, **un solo** cobro en la lista.
+4. **Reintento sin duplicar:** activa modo avión → registra otro cobro de `100` en efectivo →
+   queda "por confirmar" → quita el modo avión → espera la sincronización → debe aparecer
+   **una sola vez** (pagado $400, saldo $200).
+
+### Certificado (las 4 de `docs/certificado-nc.md`)
+
+| Prueba | Debe pasar |
+|---|---|
+| Certificado correcto (el de ahorita) | Inicia sesión |
+| Otra autoridad | No conecta |
+| Otra dirección | No conecta |
+| Renovación (misma autoridad, mismo IP) | Sigue conectando sin reinstalar |
+
+Para las de "no conecta", detén el servidor (`Ctrl + C`), arráncalo con los archivos de prueba
+que indica `docs/certificado-nc.md` y, al terminar, **regresa** al certificado correcto.
+
+### Opcional (si hay tiempo)
+
+- Ventas → **Registrar gasto**: concepto, fecha y monto inventados.
+- Ventas → **Corte de caja**: efectivo contado y un gasto de caja inventado.
+
+## 8. Revisar del lado de la PC
+
+1. Detén el servidor HTTPS (`Ctrl + C`) y arráncalo sin certificado:
+   ```
+   cd D:\NC-prueba\office-8-bit
+   python server.py
+   ```
+2. Abre `http://127.0.0.1:8080/operativo` en la PC, entra con `admin-prueba` y busca el folio:
+   deben verse los mismos cobros y el mismo saldo que en el celular.
+
+## 9. Al terminar
+
+- Cierra el servidor de prueba. Abre Office 8-Bit como siempre (el real no se tocó).
+- `D:\NC-prueba` se puede borrar cuando Claude haya revisado los resultados.
+- Mándale a Claude: el resultado de cada paso (bien / mal) y el texto de cualquier error.
+
+## Si algo falla
+
+| Problema | Qué hacer |
+|---|---|
+| `adb devices` no muestra el celular | Revisa el cable (que sea de datos), acepta el aviso en el celular |
+| La compilación falla por la ruta de la carpeta | Copia NC-app a una ruta corta sin espacios (ej. `D:\nc`) y repite el paso 6 ahí |
+| El celular "No se pudo conectar con la PC" con el certificado correcto | Mismo wifi; IP correcta; firewall con "Redes privadas" permitido; el servidor sigue abierto |
+| `prebuild` dice que falta `NC_CA_CERT` o `NC_SERVER_HOST` | Vuelve a escribir las dos líneas `$env:` en la **misma** ventana |

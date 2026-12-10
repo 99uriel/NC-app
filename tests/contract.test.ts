@@ -210,6 +210,33 @@ maybe('contrato con el servidor real', () => {
       expect(settled.payments?.map((p) => p.kind)).toEqual(['partial', 'settlement']);
     });
 
+    it('gasto del taller: reenviar la misma clave no lo duplica y otra cantidad da conflict', async () => {
+      const { day } = await client.me();
+      const payload = { category: 'Hilos de prueba', date: day as string, amount_minor: 2000, request_key: 'nc-contrato-gasto-0001' };
+      const first = await client.addExpense(payload);
+      expect(first.id).toBeGreaterThan(0);
+      expect(await client.addExpense(payload)).toEqual(first);
+      expect((await client.addExpense({ ...payload, amount_minor: 2100 }).catch((e) => e)).kind).toBe('conflict');
+    });
+
+    it('corte de caja ciego: la colaboradora no ve lo esperado y no puede enviar dos veces', async () => {
+      const { day } = await client.me();
+      const before = await client.cash(day as string);
+      expect(['new', 'mismatch', 'review', 'locked', 'approved']).toContain(before.status);
+      expect(before.expected_minor).toBeUndefined();
+      if (before.status === 'new' || before.status === 'mismatch') {
+        const after = await client.closeCash({ day: day as string, counted_minor: 0, expenses: [{ concept: 'Hilos de prueba', amount_minor: 2000 }], notes: '' });
+        expect(['review', 'mismatch', 'locked']).toContain(after.status);
+        expect(after.expected_minor).toBeUndefined();
+        expect(after.expenses).toEqual([{ concept: 'Hilos de prueba', amount_minor: 2000 }]);
+      }
+      const now = await client.cash(day as string);
+      if (now.status === 'review' || now.status === 'locked' || now.status === 'approved') {
+        const error = await client.closeCash({ day: day as string, counted_minor: 0, expenses: [], notes: '' }).catch((e) => e);
+        expect(error.kind).toBe('conflict');
+      }
+    });
+
     it('un folio inexistente da not_found', async () => {
       const error = await client.order(999999).catch((e) => e);
       expect(error).toBeInstanceOf(ApiError);
@@ -235,8 +262,9 @@ maybe('contrato con el servidor real', () => {
 
     beforeAll(async () => {
       // La primera cuenta se crea en la PC, nunca en la APK; aquí solo se prepara la prueba.
+      // Con HTTPS la PC rechaza crearla por la red (403): debe existir ya, creada por HTTP local.
       const response = await post('/api/operativo/setup', { ...credentials, name: 'Admin de prueba' }, cookieFetch());
-      expect([200, 409]).toContain(response.status);
+      expect([200, 409, 403]).toContain(response.status);
     });
 
     it('login, me, permisos de admin y logout', async () => {
