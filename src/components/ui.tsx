@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import type { LucideIcon } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -47,9 +48,26 @@ export function Seam() {
 }
 
 // Renglón de menú: texto a la izquierda, dato a la derecha, sin caja.
-export function MenuRow({ title, detail, value, onPress }: { title: string; detail?: string; value?: ReactNode; onPress?: () => void }) {
+export function MenuRow({
+  title,
+  detail,
+  value,
+  icon: Icon,
+  onPress,
+}: {
+  title: string;
+  detail?: string;
+  value?: ReactNode;
+  icon?: LucideIcon;
+  onPress?: () => void;
+}) {
   return (
     <Pressable onPress={onPress} disabled={!onPress} className="flex-row items-center py-3.5 active:opacity-60">
+      {Icon ? (
+        <View className="mr-3 h-10 w-10 items-center justify-center rounded-full bg-crema">
+          <Icon color={colors.cafe} size={20} strokeWidth={1.75} />
+        </View>
+      ) : null}
       <View className="flex-1 pr-3">
         <Text className="text-base font-semibold text-cafe">{title}</Text>
         {detail ? <Text className="mt-0.5 text-sm text-cafe/60">{detail}</Text> : null}

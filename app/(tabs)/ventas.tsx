@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { Banknote, Receipt } from 'lucide-react-native';
 import { ScrollView, Text, View } from 'react-native';
 
 import { useAuth } from '../../src/auth/AuthProvider';
@@ -11,12 +12,14 @@ export default function VentasScreen() {
     {
       show: can('cash.close') || user?.role === 'admin',
       title: 'Corte de caja',
+      icon: Banknote,
       detail: 'Efectivo contado y gastos de caja del día',
       path: '/corte' as const,
     },
     {
       show: can('expenses.manage'),
       title: 'Registrar gasto',
+      icon: Receipt,
       detail: 'Gastos del taller para el reporte por periodo',
       path: '/gasto' as const,
     },
@@ -29,7 +32,7 @@ export default function VentasScreen() {
         {options.map((o, i) => (
           <View key={o.path}>
             {i > 0 ? <Seam /> : null}
-            <MenuRow title={o.title} detail={o.detail} onPress={() => router.push(o.path)} />
+            <MenuRow icon={o.icon} title={o.title} detail={o.detail} onPress={() => router.push(o.path)} />
           </View>
         ))}
         {options.length === 0 ? (

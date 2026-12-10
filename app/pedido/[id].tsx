@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { MapPin } from 'lucide-react-native';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { useAuth } from '../../src/auth/AuthProvider';
@@ -6,6 +7,7 @@ import { Card, ErrorBox, Loading, Screen, ScreenHeader, Seam, StatusBadge } from
 import { localDue, money, receivedDay, STATE_LABELS } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
 import { orderFromCache } from '../../src/sync/cache';
+import { colors } from '../../src/theme/colors';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -97,30 +99,35 @@ export default function PedidoScreen() {
           <View className="h-2 rounded-full bg-dorado" style={{ width: `${progress}%` }} />
         </View>
 
-        <View className="mt-3 gap-2">
+        {/* Lista de pasos como en la hoja del taller: cada uno separado por una costura. */}
+        <View className="mt-2">
           {order.units.map((unit) => (
-            <Card key={unit.id}>
-              <Text className="text-sm text-cafe">
-                {unit.completed_at ? '✓ ' : '○ '}
-                {unit.description}
-                {unit.garment ? ` — ${unit.garment}` : ''}
-              </Text>
-              {unit.notes ? <Text className="mt-0.5 text-xs text-cafe/70">{unit.notes}</Text> : null}
-              {unit.worker ? <Text className="mt-0.5 text-xs text-cafe/70">Asignado a {unit.worker}</Text> : null}
-            </Card>
+            <View key={unit.id}>
+              <View className="py-2.5">
+                <Text className={`text-base ${unit.completed_at ? 'text-olivo' : 'text-cafe'}`}>
+                  {unit.completed_at ? '✓ ' : '○ '}
+                  {unit.description}
+                  {unit.garment ? ` — ${unit.garment}` : ''}
+                </Text>
+                {unit.notes ? <Text className="ml-5 mt-0.5 text-xs text-cafe/70">{unit.notes}</Text> : null}
+                {unit.worker ? <Text className="ml-5 mt-0.5 text-xs text-cafe/70">Asignado a {unit.worker}</Text> : null}
+              </View>
+              <Seam />
+            </View>
           ))}
-          <Card>
-            <Text className="text-sm text-cafe">{review ? '✓ ' : '○ '}Revisión de calidad</Text>
-          </Card>
+          <View className="py-2.5">
+            <Text className={`text-base ${review ? 'text-olivo' : 'text-cafe'}`}>{review ? '✓ ' : '○ '}Revisión de calidad</Text>
+          </View>
         </View>
 
-        <View className="mt-3">
-          <Card>
+        <View className="mt-3 flex-row items-center rounded-xl border border-dorado px-4 py-3">
+          <MapPin color={colors.cafe} size={20} strokeWidth={1.75} />
+          <View className="ml-3 flex-1">
             <Text className="text-xs text-cafe/60">Ubicación actual</Text>
             <Text className="mt-0.5 text-lg font-semibold text-cafe">
               {order.state === 'delivered' ? 'Salida registrada' : places.join(' · ')}
             </Text>
-          </Card>
+          </View>
         </View>
 
         {money_ ? (

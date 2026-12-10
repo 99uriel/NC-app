@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { CalendarDays, ClipboardList, PackageCheck, Plus } from 'lucide-react-native';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { useAuth } from '../../src/auth/AuthProvider';
@@ -9,6 +10,7 @@ import { homeFromCache } from '../../src/sync/cache';
 import { useLoad } from '../../src/hooks/useLoad';
 import { canRegisterSale } from '../../src/orders/draft';
 import { nextNavigationToken } from '../../src/orders/filters';
+import { colors } from '../../src/theme/colors';
 
 export default function InicioScreen() {
   const router = useRouter();
@@ -56,19 +58,20 @@ export default function InicioScreen() {
             </Pressable>
 
             {canRegisterSale(can) ? (
-              <Pressable onPress={() => router.push('/nuevo-pedido')} className="mt-3 items-center rounded-xl bg-dorado py-3.5 active:opacity-80">
+              <Pressable onPress={() => router.push('/nuevo-pedido')} className="mt-3 flex-row items-center justify-center gap-2 rounded-xl bg-dorado py-3.5 active:opacity-80">
+                <Plus color={colors.cafe} size={20} strokeWidth={2} />
                 <Text className="text-base font-semibold text-cafe">Nuevo pedido</Text>
               </Pressable>
             ) : null}
 
             <View className="mt-4">
-              <MenuRow title="Pedidos pendientes" value={metrics?.pending ?? '—'} onPress={() => goOrders('pending')} />
+              <MenuRow icon={ClipboardList} title="Pedidos pendientes" value={metrics?.pending ?? '—'} onPress={() => goOrders('pending')} />
               <Seam />
-              <MenuRow title="Listos para recoger" value={metrics?.ready ?? '—'} onPress={() => router.push('/listos')} />
+              <MenuRow icon={PackageCheck} title="Listos para recoger" value={metrics?.ready ?? '—'} onPress={() => router.push('/listos')} />
               {can('agenda.read') ? (
                 <>
                   <Seam />
-                  <MenuRow title="Agenda de entregas" detail="Consultar próximos compromisos" onPress={() => router.navigate('/agenda')} />
+                  <MenuRow icon={CalendarDays} title="Agenda de entregas" detail="Consultar próximos compromisos" onPress={() => router.navigate('/agenda')} />
                 </>
               ) : null}
             </View>
@@ -85,7 +88,7 @@ export default function InicioScreen() {
             </Card>
             {can('agenda.read') ? (
               <View className="mt-3">
-                <MenuRow title="Agenda de entregas" detail="Consultar próximos compromisos" onPress={() => router.navigate('/agenda')} />
+                <MenuRow icon={CalendarDays} title="Agenda de entregas" detail="Consultar próximos compromisos" onPress={() => router.navigate('/agenda')} />
               </View>
             ) : null}
           </>
