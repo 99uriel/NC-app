@@ -237,6 +237,23 @@ describe('cola de envíos', () => {
     await outbox.discardItem(db, id);
     expect(await outbox.listOutbox(db, USER)).toEqual([]);
   });
+
+  it('clienta duplicada: se reenvía como nueva con otra clave, solo si la PC dijo eso', async () => {
+    const db = await createTestDb();
+    const id = await outbox.enqueueOrder(db, USER, payload('nc-clave-prueba-cccc1'), 'A', NOW.toISOString());
+    // Otros conflictos no se pueden reenviar así.
+    await outbox.markFailed(db, id, 'conflict', 'Ese intento ya corresponde a otro pedido.', NOW.toISOString());
+    expect(await outbox.resendAsNewClient(db, id, 'nc-clave-prueba-cccc2', NOW.toISOString())).toBe(false);
+
+    await outbox.markFailed(db, id, 'conflict', 'Ya hay un cliente con ese nombre o celular.', NOW.toISOString());
+    expect(await outbox.resendAsNewClient(db, id, 'nc-clave-prueba-cccc2', NOW.toISOString())).toBe(true);
+    const [item] = await outbox.pendingItems(db, USER);
+    expect(item.request_key).toBe('nc-clave-prueba-cccc2');
+    const sent = JSON.parse(item.payload) as NewOrderPayload;
+    expect(sent.request_key).toBe('nc-clave-prueba-cccc2');
+    expect(sent.client.confirm_new).toBe(true);
+    expect(item.attempts).toBe(0);
+  });
 });
 
 // ---- PC falsa para el motor de sincronización ----

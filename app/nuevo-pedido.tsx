@@ -1,3 +1,4 @@
+import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -114,6 +115,21 @@ export default function NuevoPedidoScreen() {
       // El primer renglón vacío se reutiliza.
       if (d.lines.length === 1 && !d.lines[0].description.trim() && !d.lines[0].price.trim()) return { ...d, lines: [line] };
       return { ...d, lines: [...d.lines, line] };
+    });
+
+  // Calendario y reloj del teléfono. Se leen con la hora local del celular.
+  const pick = (mode: 'date' | 'time') =>
+    DateTimePickerAndroid.open({
+      value: new Date(`${draft.dueDay}T${draft.dueTime || '12:00'}:00`),
+      mode,
+      is24Hour: true,
+      minimumDate: mode === 'date' ? new Date() : undefined,
+      onChange: (event, date) => {
+        if (event.type !== 'set' || !date) return;
+        const two = (n: number) => String(n).padStart(2, '0');
+        if (mode === 'date') set({ dueDay: `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}` });
+        else set({ dueTime: `${two(date.getHours())}:${two(date.getMinutes())}` });
+      },
     });
 
   async function save() {
@@ -291,28 +307,19 @@ export default function NuevoPedidoScreen() {
             ))}
           </View>
           <View className="flex-row gap-2">
-            <View className="flex-1">
-              <Input
-                accessibilityLabel="Día de entrega"
-                value={draft.dueDay}
-                onChangeText={(dueDay) => set({ dueDay })}
-                placeholder="AAAA-MM-DD"
-                maxLength={10}
-              />
-            </View>
-            <View className="w-28">
-              <Input
-                accessibilityLabel="Hora de entrega"
-                value={draft.dueTime}
-                onChangeText={(dueTime) => set({ dueTime })}
-                placeholder="HH:MM"
-                maxLength={5}
-              />
-            </View>
+            <Pressable
+              onPress={() => pick('date')}
+              accessibilityLabel="Día de entrega"
+              className="flex-1 rounded-lg border border-dorado bg-crema px-3 py-2.5">
+              <Text className="text-cafe">{longDay(draft.dueDay)}</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => pick('time')}
+              accessibilityLabel="Hora de entrega"
+              className="w-28 rounded-lg border border-dorado bg-crema px-3 py-2.5">
+              <Text className={draft.dueTime ? 'text-cafe' : 'text-cafe/50'}>{draft.dueTime || 'Elegir hora'}</Text>
+            </Pressable>
           </View>
-          {/^\d{4}-\d\d-\d\d$/.test(draft.dueDay) ? (
-            <Text className="mt-1 text-xs capitalize text-cafe/70">{longDay(draft.dueDay)}</Text>
-          ) : null}
           <Text className="mt-1 text-xs text-cafe/60">Horario: lun–vie 9:00–19:00, sáb 9:00–15:00, domingo cerrado.</Text>
           <Label>Motivo de horario especial (solo fuera de horario)</Label>
           <Input

@@ -9,6 +9,10 @@
     "android": {
       "package": "mx.nancycouture.app"
     },
-    "plugins": ["expo-router", "expo-sqlite"]
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "@react-native-community/datetimepicker"
+    ]
   }
 }

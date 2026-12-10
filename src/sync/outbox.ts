@@ -91,3 +91,25 @@ export async function retryItem(db: Db, id: number, nowIso: string) {
 export async function discardItem(db: Db, id: number) {
   await db.run("DELETE FROM outbox WHERE id = ? AND status IN ('conflict', 'rejected', 'sent')", [id]);
 }
+
+// Mensaje de la PC cuando la clienta nueva se parece a una registrada (operativo_orders.py).
+export const isDuplicateClient = (item: Pick<OutboxItem, 'status' | 'error' | 'payload'>) =>
+  item.status === 'conflict' &&
+  /ya hay un cliente/i.test(item.error ?? '') &&
+  (JSON.parse(item.payload) as NewOrderPayload).client.id === null;
+
+// La PC rechazó el pedido por clienta duplicada y la persona confirma que es otra: se vuelve a
+// enviar con confirm_new. Lleva clave nueva porque el cuerpo cambió (misma clave con otro cuerpo
+// es 409); el primer intento no creó nada en la PC, así que no se duplica.
+export async function resendAsNewClient(db: Db, id: number, requestKey: string, nowIso: string): Promise<boolean> {
+  const item = await db.first<OutboxItem>('SELECT * FROM outbox WHERE id = ?', [id]);
+  if (!item || !isDuplicateClient(item)) return false;
+  const payload = JSON.parse(item.payload) as NewOrderPayload;
+  const next: NewOrderPayload = { ...payload, client: { ...payload.client, confirm_new: true }, request_key: requestKey };
+  await db.run(
+    `UPDATE outbox SET payload = ?, request_key = ?, status = 'pending', error = NULL, attempts = 0, updated_at = ?
+      WHERE id = ?`,
+    [JSON.stringify(next), requestKey, nowIso, id],
+  );
+  return true;
+}

@@ -12,9 +12,11 @@
     "test:contract": "jest --config jest.contract.config.js"
   },
   "dependencies": {
+    "@react-native-community/datetimepicker": "9.1.0",
     "expo": "~57.0.34",
     "expo-constants": "~57.0.25",
     "expo-linking": "~57.0.14",
+    "expo-local-authentication": "~57.0.3",
     "expo-router": "~57.0.32",
     "expo-sqlite": "~57.0.6",
     "expo-status-bar": "~57.0.1",

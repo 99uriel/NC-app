@@ -4,7 +4,8 @@ import { useAuth } from '../src/auth/AuthProvider';
 import { SyncStatus } from '../src/components/SyncStatus';
 import { Card, Empty, ErrorBox, Loading, Screen, ScreenHeader } from '../src/components/ui';
 import { useLoad } from '../src/hooks/useLoad';
-import { discardItem, listOutbox, retryItem } from '../src/sync/outbox';
+import { makeRequestKey } from '../src/orders/draft';
+import { discardItem, isDuplicateClient, listOutbox, resendAsNewClient, retryItem } from '../src/sync/outbox';
 import type { OutboxItem } from '../src/sync/outbox';
 
 const STATUS: Record<OutboxItem['status'], string> = {
@@ -26,6 +27,25 @@ export default function PendientesScreen() {
     await retryItem(db, item.id, new Date().toISOString());
     await refreshQueue();
     void syncNow(false);
+  };
+
+  const sendAsNew = (item: OutboxItem) => {
+    Alert.alert(
+      'Enviar como clienta nueva',
+      'La PC encontró una clienta con el mismo nombre o celular. Si es otra persona, se envía como clienta nueva. Si es la misma, descarta este pedido y captúralo eligiéndola de la lista.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Es otra clienta',
+          onPress: async () => {
+            if (!db) return;
+            await resendAsNewClient(db, item.id, makeRequestKey(), new Date().toISOString());
+            await refreshQueue();
+            void syncNow(false);
+          },
+        },
+      ],
+    );
   };
 
   const discardOne = (item: OutboxItem) => {
@@ -70,6 +90,11 @@ export default function PendientesScreen() {
                   {item.folio ? ` · ${item.folio}` : ''}
                 </Text>
                 {item.error ? <Text className="mt-0.5 text-xs text-cafe/70">{item.error}</Text> : null}
+                {isDuplicateClient(item) ? (
+                  <Pressable onPress={() => sendAsNew(item)} className="mt-2 self-start rounded-lg border border-cafe px-3 py-1.5">
+                    <Text className="text-sm font-semibold text-cafe">Es otra clienta: enviar como nueva</Text>
+                  </Pressable>
+                ) : null}
                 {review ? (
                   <View className="mt-2 flex-row gap-3">
                     <Pressable onPress={() => void retryOne(item)} className="rounded-lg border border-cafe px-3 py-1.5">

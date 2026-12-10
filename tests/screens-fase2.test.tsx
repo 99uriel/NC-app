@@ -28,6 +28,8 @@ jest.mock('expo-router', () => {
     useFocusEffect: (callback: () => void | (() => void)) => useEffect(callback, [callback]),
   };
 });
+const mockOpen = jest.fn();
+jest.mock('@react-native-community/datetimepicker', () => ({ DateTimePickerAndroid: { open: (o: unknown) => mockOpen(o) } }));
 jest.mock('react-native-safe-area-context', () => {
   const { View } = jest.requireActual('react-native');
   return { SafeAreaView: View, SafeAreaProvider: View };
@@ -106,6 +108,15 @@ async function type(tree: ReactTestRenderer, label: string, value: string) {
   });
 }
 
+// Simula elegir en el calendario o el reloj del teléfono.
+async function pick(tree: ReactTestRenderer, label: 'Día de entrega' | 'Hora de entrega', date: Date) {
+  mockOpen.mockImplementationOnce((o: { onChange: (e: { type: string }, d?: Date) => void }) => o.onChange({ type: 'set' }, date));
+  const node = tree.root.findAll((n) => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function')[0];
+  await act(async () => {
+    node.props.onPress();
+  });
+}
+
 const fieldValue = (tree: ReactTestRenderer, label: string) =>
   tree.root.findAllByType(TextInput).find((n) => n.props.accessibilityLabel === label)?.props.value;
 
@@ -125,7 +136,7 @@ async function fillValidOrder(tree: ReactTestRenderer) {
   await type(tree, 'Celular de la clienta', '81 0000 0009');
   await press(tree, '+ Bastilla');
   await type(tree, 'Precio 1', '300');
-  await type(tree, 'Hora de entrega', '12:00');
+  await pick(tree, 'Hora de entrega', new Date(2030, 0, 7, 12, 0));
 }
 
 describe('Nuevo pedido', () => {
@@ -170,6 +181,22 @@ describe('Nuevo pedido', () => {
     expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
   });
 
+  it('el día se elige en el calendario del teléfono', async () => {
+    setup();
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, '50 %');
+    await pick(tree, 'Día de entrega', new Date(2030, 0, 8, 9, 0));
+    expect(texts(tree)).toContain('martes 8 de enero');
+    // Cancelar el selector no cambia nada.
+    mockOpen.mockImplementationOnce((o: { onChange: (e: { type: string }) => void }) => o.onChange({ type: 'dismissed' }));
+    const node = tree.root.findAll((n) => n.props.accessibilityLabel === 'Día de entrega' && typeof n.props.onPress === 'function')[0];
+    await act(async () => node.props.onPress());
+    await press(tree, 'Guardar pedido');
+    const [item] = await listOutbox(db, 1);
+    expect((JSON.parse(item.payload) as NewOrderPayload).due_local).toBe('2030-01-08T12:00');
+  });
+
   it('no guarda si faltan datos y dice qué falta', async () => {
     setup();
     const tree = await render(<NuevoPedidoScreen />);
@@ -183,7 +210,7 @@ describe('Nuevo pedido', () => {
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
     await press(tree, '50 %');
-    await type(tree, 'Hora de entrega', '20:00');
+    await pick(tree, 'Hora de entrega', new Date(2030, 0, 7, 20, 0));
     await press(tree, 'Guardar pedido');
     expect(texts(tree)).toContain('fuera del horario');
     await type(tree, 'Motivo de horario especial', 'Evento de la clienta');
@@ -219,7 +246,7 @@ describe('Nuevo pedido', () => {
     await press(tree, 'Clienta Registrada · 8100000002');
     await press(tree, '+ Bastilla');
     await type(tree, 'Precio 1', '300');
-    await type(tree, 'Hora de entrega', '12:00');
+    await pick(tree, 'Hora de entrega', new Date(2030, 0, 7, 12, 0));
     await press(tree, 'Pago completo');
     await press(tree, 'Guardar pedido');
     const payload = JSON.parse((await listOutbox(db, 1))[0].payload) as NewOrderPayload;
@@ -284,6 +311,24 @@ describe('Pendientes por enviar', () => {
     });
     const left = await listOutbox(db, 1);
     expect(left.map((i) => i.label)).toEqual(['Clienta Uno']);
+  });
+
+  it('clienta duplicada: ofrece enviarla como nueva tras confirmar', async () => {
+    const id = await queue('Clienta Tres', 'nc-prueba-tres-0003');
+    await markFailed(db, id, 'conflict', 'Ya hay un cliente con ese nombre o celular. Selecciónalo o confirma que es una persona distinta.', new Date().toISOString());
+    const state = setup();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const tree = await render(<PendientesScreen />);
+    await press(tree, 'Es otra clienta: enviar como nueva');
+    const buttons = alert.mock.calls[0][2] ?? [];
+    await act(async () => {
+      await buttons.find((b) => b.text === 'Es otra clienta')?.onPress?.();
+    });
+    const [item] = await listOutbox(db, 1);
+    expect(item.status).toBe('pending');
+    expect((JSON.parse(item.payload) as NewOrderPayload).client.confirm_new).toBe(true);
+    expect(item.request_key).not.toBe('nc-prueba-tres-0003');
+    expect(state.syncNow).toHaveBeenCalledWith(false);
   });
 
   it('sin nada capturado lo dice', async () => {
