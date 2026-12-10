@@ -13,6 +13,11 @@
 #   servidor.pem           certificado de ROCKET para --nc-cert.
 set -euo pipefail
 
+# Git Bash convierte los argumentos que empiezan con "/" en rutas de Windows y rompía el
+# nombre del certificado ("/O=Nancy Couture/..."). Esto lo evita solo para ese dato; las
+# rutas de archivos se siguen convirtiendo. En Linux y Mac no tiene efecto.
+export MSYS2_ARG_CONV_EXCL="/O="
+
 CA_DAYS=3650      # autoridad: 10 años
 SERVER_DAYS=365   # servidor: 1 año; renovar antes de que venza
 
