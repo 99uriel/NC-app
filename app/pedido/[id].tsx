@@ -155,7 +155,7 @@ export default function PedidoScreen() {
 
         {closed ? null : (
           <Text className="mt-6 text-center text-xs text-cafe/50">
-            Aquí solo se consulta. Cambiar estados, cobrar y entregar llega en las siguientes fases.
+            Cambiar estados y entregar llega en las siguientes fases.
           </Text>
         )}
       </ScrollView>
