@@ -72,8 +72,7 @@ Debe decir `18 passed`. Esta prueba también crea en la copia la cuenta ficticia
 
 Cierra el servidor de la ventana A con `Ctrl + C`.
 
-> Si la corres dos veces seguidas sin reiniciar el servidor, 3 pruebas fallan porque el modo
-> demo conserva los pedidos de la primera vuelta. Reinicia el servidor y vuelve a correrla.
+> Se puede correr las veces que quieras: cada corrida usa sus propios datos inventados.
 
 ## 4. Certificado (en Git Bash)
 

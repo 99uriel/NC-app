@@ -93,7 +93,7 @@ Se corre contra `office-8-bit` en modo demo, nunca contra la base real:
 
 En Windows (PowerShell): `$env:NC_CONTRACT_URL="http://127.0.0.1:8080"; npx jest --config jest.contract.config.js`.
 
-Reinicia el servidor antes de cada corrida (el modo demo conserva lo de la corrida anterior). Por HTTPS: agrega `NODE_EXTRA_CA_CERTS` con la ruta de `nc-ca.pem`. Paso a paso de la prueba en ROCKET y el Motorola: `docs/guia-prueba-noche.md`.
+Se puede repetir sin reiniciar el servidor. Por HTTPS: agrega `NODE_EXTRA_CA_CERTS` con la ruta de `nc-ca.pem`. Paso a paso de la prueba en ROCKET y el Motorola: `docs/guia-prueba-noche.md`.
 
 ### Revisar que compile para Android
 

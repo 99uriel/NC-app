@@ -60,6 +60,7 @@ cifrar no responde. La APK no se pudo armar en la nube (sin acceso al SDK de And
 ## Detalles que ahorran tiempo
 
 - `expo install` falla en la nube (api.expo.dev bloqueado): usar `EXPO_OFFLINE=1 npx expo install`.
-- La prueba de contrato no se repite sobre el mismo servidor: reiniciarlo antes de cada corrida.
+- La prueba de contrato se puede repetir: cada corrida usa nombres, celulares y claves propios.
+- GitHub Actions (`.github/workflows/pruebas.yml`) corre tipos, lint y pruebas en cada subida.
 - Con HTTPS, la PC no deja crear la primera cuenta por la red (403): se crea antes, por HTTP local.
 - El servidor de la PC: `operativo/operativo_*.py` y `server/__init__.py` en Office 8-Bit.

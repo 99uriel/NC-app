@@ -9,6 +9,11 @@ import type { NcClient } from '../src/api/client';
 import { ApiError } from '../src/api/errors';
 
 const URL_BASE = process.env.NC_CONTRACT_URL;
+// Cada corrida usa sus propios nombres, celulares y claves: así se puede repetir sin reiniciar
+// el servidor (el modo demo conserva lo de corridas anteriores).
+const RUN = Array.from({ length: 6 }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
+const PHONE = String(Math.floor(Math.random() * 1e6)).padStart(6, '0');
+const key = (name: string) => `nc-contrato-${RUN}-${name}`;
 const maybe = URL_BASE ? describe : describe.skip;
 
 // Node no guarda cookies: este envoltorio hace lo que hace el celular.
@@ -78,7 +83,7 @@ maybe('contrato con el servidor real', () => {
       expect(['received', 'sewing', 'ready', 'delivered']).toContain(first.production_stage);
 
       const found = await client.orders({ q: 'práctica A' });
-      expect(found.orders.map((o) => o.name)).toEqual(['Clienta de práctica A']);
+      expect(new Set(found.orders.map((o) => o.name))).toEqual(new Set(['Clienta de práctica A']));
       const none = await client.orders({ q: 'no-existe-xyz' });
       expect(none.orders).toEqual([]);
       const received = await client.orders({ state: 'received' });
@@ -108,7 +113,7 @@ maybe('contrato con el servidor real', () => {
       return `${date.toISOString().slice(0, 10)}T12:00`;
     };
     const newOrder = (due: string, key: string, over: Record<string, unknown> = {}) => ({
-      client: { id: null, name: 'Clienta Contrato', phone: '8100000099', confirm_new: false, measurements: 'Cintura: 68 cm' },
+      client: { id: null, name: `Clienta Contrato ${RUN}`, phone: `8199${PHONE}`, confirm_new: false, measurements: 'Cintura: 68 cm' },
       items: [{ description: 'Ajuste de contrato', quantity: 1, unit_minor: 45000, catalog_id: null }],
       garments: ['Vestido de contrato'],
       due_local: due,
@@ -129,14 +134,14 @@ maybe('contrato con el servidor real', () => {
 
     it('clients/search encuentra clientas por nombre y exige 2 letras', async () => {
       const hits = await client.searchClients('práctica');
-      expect(hits.map((c) => c.name).sort()).toEqual(['Clienta de práctica A', 'Clienta de práctica B']);
+      expect([...new Set(hits.map((c) => c.name))].sort()).toEqual(['Clienta de práctica A', 'Clienta de práctica B']);
       expect(hits[0]).toEqual(expect.objectContaining({ id: expect.any(Number), phone: expect.stringMatching(/^\d{10}$/) }));
       expect(await client.searchClients('p')).toEqual([]);
     });
 
     it('createOrder crea el pedido y reenviar la misma clave no lo duplica', async () => {
       const { day } = await client.home();
-      const payload = newOrder(nextWorkday(day), 'nc-contrato-pedido-0001') as never;
+      const payload = newOrder(nextWorkday(day), key('pedido-0001')) as never;
       const first = await client.createOrder(payload);
       expect(first.folio).toMatch(/^NC-\d{6}$/);
       expect(first.state).toBe('pending');
@@ -148,17 +153,17 @@ maybe('contrato con el servidor real', () => {
 
       const again = await client.createOrder(payload); // el reintento de la cola
       expect(again.id).toBe(first.id);
-      const named = await client.orders({ q: 'Clienta Contrato' });
+      const named = await client.orders({ q: `Clienta Contrato ${RUN}` });
       expect(named.orders).toHaveLength(1);
     });
 
     it('la misma clave con otro contenido da conflict', async () => {
       const { day } = await client.home();
       const due = nextWorkday(day);
-      const key = 'nc-contrato-pedido-0002';
-      await client.createOrder(newOrder(due, key, { client: { id: null, name: 'Clienta Dos', phone: '8100000098', confirm_new: false, measurements: '' } }) as never);
+      const twoKey = key('pedido-0002');
+      await client.createOrder(newOrder(due, twoKey, { client: { id: null, name: `Clienta Dos ${RUN}`, phone: `8198${PHONE}`, confirm_new: false, measurements: '' } }) as never);
       const error = await client
-        .createOrder(newOrder(due, key, { client: { id: null, name: 'Clienta Dos', phone: '8100000098', confirm_new: false, measurements: '' }, notes: 'cambió' }) as never)
+        .createOrder(newOrder(due, twoKey, { client: { id: null, name: `Clienta Dos ${RUN}`, phone: `8198${PHONE}`, confirm_new: false, measurements: '' }, notes: 'cambió' }) as never)
         .catch((e) => e);
       expect(error.kind).toBe('conflict');
     });
@@ -166,33 +171,33 @@ maybe('contrato con el servidor real', () => {
     it('una clienta repetida sin confirmar da conflict y con confirm_new se crea', async () => {
       const { day } = await client.home();
       const due = nextWorkday(day);
-      const dup = { id: null, name: 'Clienta de práctica A', phone: '8100000097', confirm_new: false, measurements: '' };
-      const error = await client.createOrder(newOrder(due, 'nc-contrato-pedido-0003', { client: dup }) as never).catch((e) => e);
+      const dup = { id: null, name: 'Clienta de práctica A', phone: `8197${PHONE}`, confirm_new: false, measurements: '' };
+      const error = await client.createOrder(newOrder(due, key('pedido-0003'), { client: dup }) as never).catch((e) => e);
       expect(error.kind).toBe('conflict');
       expect(error.message).toMatch(/Ya hay un cliente/);
-      const created = await client.createOrder(newOrder(due, 'nc-contrato-pedido-0004', { client: { ...dup, confirm_new: true } }) as never);
+      const created = await client.createOrder(newOrder(due, key('pedido-0004'), { client: { ...dup, confirm_new: true } }) as never);
       expect(created.folio).toMatch(/^NC-/);
     });
 
     it('datos inválidos dan invalid y fuera de horario da 422 (server)', async () => {
       const { day } = await client.home();
-      const bad = await client.createOrder(newOrder(nextWorkday(day), 'nc-contrato-pedido-0005', { client: { id: null, name: 'X', phone: '123', confirm_new: false, measurements: '' } }) as never).catch((e) => e);
+      const bad = await client.createOrder(newOrder(nextWorkday(day), key('pedido-0005'), { client: { id: null, name: 'X', phone: '123', confirm_new: false, measurements: '' } }) as never).catch((e) => e);
       expect(bad.kind).toBe('invalid');
-      const late = await client.createOrder(newOrder(`${nextWorkday(day).slice(0, 10)}T22:00`, 'nc-contrato-pedido-0006') as never).catch((e) => e);
+      const late = await client.createOrder(newOrder(`${nextWorkday(day).slice(0, 10)}T22:00`, key('pedido-0006')) as never).catch((e) => e);
       expect(late.status).toBe(422);
     });
 
     it('cobro: folio de $600, abono de $300 por transferencia y reintento sin duplicar', async () => {
       const { day } = await client.home();
       const created = await client.createOrder(
-        newOrder(nextWorkday(day), 'nc-contrato-pedido-0007', {
-          client: { id: null, name: 'Clienta Cobro', phone: '8100000096', confirm_new: false, measurements: '' },
+        newOrder(nextWorkday(day), key('pedido-0007'), {
+          client: { id: null, name: `Clienta Cobro ${RUN}`, phone: `8196${PHONE}`, confirm_new: false, measurements: '' },
           items: [{ description: 'Ajuste de cobro', quantity: 1, unit_minor: 60000, catalog_id: null }],
           payment: { kind: 'pending', method: 'cash', amount_minor: 0 },
         }) as never,
       );
       expect(created.balance_minor).toBe(60000);
-      const payload = { kind: 'partial' as const, method: 'transfer' as const, amount_minor: 30000, reference: '', version: created.version, request_key: 'nc-contrato-cobro-0001' };
+      const payload = { kind: 'partial' as const, method: 'transfer' as const, amount_minor: 30000, reference: '', version: created.version, request_key: key('cobro-0001') };
       const paid = await client.addPayment(created.id, payload);
       const again = await client.addPayment(created.id, payload); // reintento tras perder la respuesta
       for (const order of [paid, again]) {
@@ -203,16 +208,16 @@ maybe('contrato con el servidor real', () => {
       }
       // Misma clave con otro importe: conflicto. Versión vieja con otra clave: conflicto.
       expect((await client.addPayment(created.id, { ...payload, amount_minor: 100 }).catch((e) => e)).kind).toBe('conflict');
-      expect((await client.addPayment(created.id, { ...payload, request_key: 'nc-contrato-cobro-0002' }).catch((e) => e)).kind).toBe('conflict');
+      expect((await client.addPayment(created.id, { ...payload, request_key: key('cobro-0002') }).catch((e) => e)).kind).toBe('conflict');
       // Liquidación: el saldo exacto con la versión vigente deja el pedido en cero.
-      const settled = await client.addPayment(created.id, { kind: 'settlement', method: 'cash', amount_minor: 30000, reference: '', version: again.version, request_key: 'nc-contrato-cobro-0003' });
+      const settled = await client.addPayment(created.id, { kind: 'settlement', method: 'cash', amount_minor: 30000, reference: '', version: again.version, request_key: key('cobro-0003') });
       expect(settled.balance_minor).toBe(0);
       expect(settled.payments?.map((p) => p.kind)).toEqual(['partial', 'settlement']);
     });
 
     it('gasto del taller: reenviar la misma clave no lo duplica y otra cantidad da conflict', async () => {
       const { day } = await client.me();
-      const payload = { category: 'Hilos de prueba', date: day as string, amount_minor: 2000, request_key: 'nc-contrato-gasto-0001' };
+      const payload = { category: 'Hilos de prueba', date: day as string, amount_minor: 2000, request_key: key('gasto-0001') };
       const first = await client.addExpense(payload);
       expect(first.id).toBeGreaterThan(0);
       expect(await client.addExpense(payload)).toEqual(first);

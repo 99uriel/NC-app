@@ -1,0 +1,25 @@
+# Revisa cada cambio subido: tipos, estilo de código y pruebas. Gratis en repos públicos.
+name: Pruebas
+
+on:
+  push:
+    branches: [main, 'estructura/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx expo lint
+      - run: npx jest
