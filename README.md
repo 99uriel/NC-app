@@ -19,10 +19,43 @@ Las mismas que Onenie Control, adaptadas a NC, no su modelo de trabajo:
 
 ## Estado
 
-Plan inicial solamente. El plan completo está en
+**Fase 0 (esqueleto)**: lista y subida a GitHub en `estructura/esqueleto`.
+
+**Fase 1 (lectura)**: lista para revisión en la rama `estructura/lectura`.
+
+- Inicio con entregas de hoy, mañana y atrasadas, pendientes y listos
+- Pedidos con búsqueda (cliente, teléfono o folio), filtros y paginación
+- Detalle del pedido: datos, avance, ubicación y, si el usuario puede verlo, importes
+- Agenda por semana y por día
+- Listos para recoger, que se actualiza sola cada 15 segundos
+- Las pestañas se ocultan si el usuario no tiene el permiso; el servidor lo valida igual
+- Solo consulta, con la PC en línea. Escribir y trabajar sin conexión llega en las fases 2 y 3
+
+El plan completo está en
 [`docs/plan-apk-nc-operativo.md`](docs/plan-apk-nc-operativo.md).
-La fase 0 es el esqueleto: Expo + TypeScript + NativeWind, pestañas,
-SQLite vacío y login contra la PC por Wi-Fi.
+
+## Comandos
+
+```
+npm install
+npm run typecheck      # tsc --noEmit
+npm run lint           # expo lint
+npm test               # pruebas con datos ficticios, sin servidor
+npm run test:contract  # contra el servidor real de office-8-bit (ver abajo)
+npm start              # servidor de desarrollo
+```
+
+### Prueba de contrato
+
+Comprueba que el cliente entiende las respuestas del servidor real, en modo demo y con una
+cuenta de prueba en una base temporal. Nunca apuntarla a la PC con datos reales.
+
+```
+# en una copia de office-8-bit, con una base vacía:
+python3 server.py
+# en NC-app:
+NC_CONTRACT_URL=http://127.0.0.1:8080 npm run test:contract
+```
 
 ## Reglas
 

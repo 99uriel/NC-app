@@ -1,0 +1,42 @@
+import { FlatList, RefreshControl, Text, View } from 'react-native';
+
+import { useAuth } from '../src/auth/AuthProvider';
+import { Card, Empty, ErrorBox, Loading, Screen, ScreenHeader } from '../src/components/ui';
+import { useLoad } from '../src/hooks/useLoad';
+
+// Se actualiza sola cada 15 segundos mientras está abierta, como el mostrador de la web.
+const REFRESH_MS = 15000;
+
+export default function ListosScreen() {
+  const { request } = useAuth();
+  const { data, error, loading, refreshing, reload, retry } = useLoad(() => request((c) => c.ready()), 'ready', {
+    intervalMs: REFRESH_MS,
+  });
+
+  return (
+    <Screen bottom>
+      <ScreenHeader title="Listos para recoger" back />
+      {error && !data ? (
+        <ErrorBox message={error} onRetry={retry} />
+      ) : loading || !data ? (
+        <Loading />
+      ) : (
+        <FlatList
+          data={data}
+          keyExtractor={(order) => String(order.id)}
+          renderItem={({ item }) => (
+            <Card>
+              <Text className="text-base font-semibold text-cafe">{item.folio}</Text>
+              <Text className="text-sm text-cafe/80">{item.name}</Text>
+            </Card>
+          )}
+          ItemSeparatorComponent={() => <View className="h-3" />}
+          contentContainerClassName="px-5 pb-10"
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}
+          ListHeaderComponent={error ? <ErrorBox message={error} onRetry={retry} /> : null}
+          ListEmptyComponent={<Empty text="No hay pedidos listos para recoger." />}
+        />
+      )}
+    </Screen>
+  );
+}

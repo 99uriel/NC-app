@@ -14,3 +14,7 @@ ios/Pods/
 *.pem
 *.key
 .DS_Store
+
+# Pruebas y generados
+coverage/
+expo-env.d.ts

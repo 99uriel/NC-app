@@ -1,0 +1,208 @@
+import React from 'react';
+import { Text } from 'react-native';
+import { act, create } from 'react-test-renderer';
+import type { ReactTestRenderer } from 'react-test-renderer';
+
+import type { NcClient } from '../src/api/client';
+import type { OrderDetail, OrderSummary } from '../src/api/types';
+
+const mockUseAuth = jest.fn();
+const mockParams = jest.fn(() => ({}));
+const mockRouter = { push: jest.fn(), navigate: jest.fn(), back: jest.fn() };
+
+jest.mock('../src/auth/AuthProvider', () => ({
+  useAuth: () => mockUseAuth(),
+  errorText: () => 'No se pudo conectar con la PC.',
+}));
+jest.mock('expo-router', () => {
+  const { useEffect } = jest.requireActual('react');
+  return {
+    useRouter: () => mockRouter,
+    useLocalSearchParams: () => mockParams(),
+    useFocusEffect: (callback: () => void | (() => void)) => useEffect(callback, [callback]),
+  };
+});
+jest.mock('react-native-safe-area-context', () => {
+  const { View } = jest.requireActual('react-native');
+  return { SafeAreaView: View, SafeAreaProvider: View };
+});
+
+// Pantallas (se importan después de los mocks).
+/* eslint-disable import/first */
+import AgendaScreen from '../app/(tabs)/agenda';
+import InicioScreen from '../app/(tabs)/index';
+import PedidosScreen from '../app/(tabs)/pedidos';
+import ListosScreen from '../app/listos';
+import PedidoScreen from '../app/pedido/[id]';
+/* eslint-enable import/first */
+
+const order = (over: Partial<OrderSummary> = {}): OrderSummary => ({
+  id: 12,
+  folio: 'NC-000012',
+  state: 'work',
+  production_stage: 'sewing',
+  late: false,
+  due_local: '2026-12-10T12:00',
+  due_at: '2026-12-10T18:00:00.000000+00:00',
+  created_at: '2026-12-08T17:00:00.000000+00:00',
+  name: 'Clienta Ficticia',
+  summary: 'Ajuste de cintura',
+  locations: 'DEMO-01',
+  ...over,
+});
+
+const detail = (over: Partial<OrderDetail> = {}): OrderDetail => ({
+  ...order(),
+  client_id: 1,
+  created_by: 1,
+  updated_at: '2026-12-08T17:00:00.000000+00:00',
+  version: 1,
+  notes: '',
+  garments: [{ id: 1, label: 'Vestido', location_id: 1, delivered_at: null, location: 'Mesa de práctica', code: 'DEMO-01' }],
+  units: [
+    { id: 1, garment_id: 1, assigned_to: null, started_at: null, completed_at: '2026-12-09T10:00', description: 'Ajuste de cintura', notes: '', garment: 'Vestido', worker: null, completed_name: null },
+    { id: 2, garment_id: 1, assigned_to: null, started_at: null, completed_at: null, description: 'Bastilla', notes: 'Corta', garment: 'Vestido', worker: 'Ana', completed_name: null },
+  ],
+  phone: '0000000001',
+  measurements: 'Cintura: 70 cm',
+  total_minor: 45000,
+  paid_minor: 22500,
+  balance_minor: 22500,
+  movements: [],
+  ...over,
+});
+
+function setup(api: Partial<NcClient>, permissions: string[] = ['orders.read', 'agenda.read']) {
+  mockUseAuth.mockReturnValue({
+    user: { id: 1, name: 'Usuario Demo', roleLabel: 'Dirección operativa', permissions: {} },
+    day: '2026-12-09',
+    timezone: 'America/Monterrey',
+    request: (call: (c: NcClient) => Promise<unknown>) => call(api as NcClient),
+    can: (permission: string) => permissions.includes(permission),
+  });
+}
+
+const mounted: ReactTestRenderer[] = [];
+
+async function render(element: React.ReactElement): Promise<ReactTestRenderer> {
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(element);
+  });
+  mounted.push(tree);
+  await act(async () => {}); // deja terminar la carga
+  return tree;
+}
+
+const texts = (tree: ReactTestRenderer) =>
+  tree.root
+    .findAllByType(Text)
+    .map((node) => [node.props.children].flat(Infinity).filter((c) => typeof c === 'string' || typeof c === 'number').join(''))
+    .join(' | ');
+
+// La primera pantalla tarda en compilarse.
+jest.setTimeout(30000);
+
+afterEach(() => {
+  // Desmontar detiene la actualización automática de Listos.
+  for (const tree of mounted.splice(0)) act(() => tree.unmount());
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockParams.mockReturnValue({});
+});
+
+describe('pantallas de la Fase 1', () => {
+  it('Inicio muestra saludo, día y contadores', async () => {
+    setup({ home: async () => ({ metrics: { pending: 5, today: 2, tomorrow: 1, overdue: 3, ready: 4, late: 3 }, day: '2026-12-09', timezone: 'x' }) });
+    const text = texts(await render(<InicioScreen />));
+    expect(text).toContain('Hola, Usuario Demo');
+    expect(text).toContain('miércoles 9 de diciembre');
+    for (const part of ['Entregas de hoy', 'Entregas atrasadas', 'Pedidos pendientes', 'Listos para recoger', 'Agenda de entregas']) {
+      expect(text).toContain(part);
+    }
+  });
+
+  it('Inicio sin permiso de pedidos no los ofrece', async () => {
+    setup({ home: async () => ({ metrics: { pending: 0, today: 0, tomorrow: 0, overdue: 0, ready: 0, late: 0 }, day: '2026-12-09', timezone: 'x' }) }, []);
+    const text = texts(await render(<InicioScreen />));
+    expect(text).toContain('no tiene pedidos para consultar');
+    expect(text).not.toContain('Entregas de hoy');
+  });
+
+  it('Inicio muestra el error de conexión con Reintentar', async () => {
+    setup({ home: async () => { throw new Error('sin red'); } });
+    const text = texts(await render(<InicioScreen />));
+    expect(text).toContain('No se pudo conectar con la PC.');
+    expect(text).toContain('Reintentar');
+  });
+
+  it('Pedidos lista tarjetas y pide el filtro que manda Inicio', async () => {
+    mockParams.mockReturnValue({ state: 'today', t: '1' });
+    const orders = jest.fn(async () => ({ orders: [order(), order({ id: 13, folio: 'NC-000013', name: 'Otra Clienta', late: true, state: 'ready', production_stage: 'ready' })], more: true }));
+    setup({ orders });
+    const text = texts(await render(<PedidosScreen />));
+    expect(text).toContain('NC-000012');
+    expect(text).toContain('Clienta Ficticia');
+    expect(text).toContain('Ajuste de cintura');
+    expect(text).toContain('10 dic · 12:00');
+    expect(text).toContain('· Atrasado');
+    expect(text).toContain('Siguiente');
+    expect(orders).toHaveBeenCalledWith({ q: '', state: 'today', page: 1 });
+  });
+
+  it('Pedidos sin resultados dice "Sin coincidencias"', async () => {
+    setup({ orders: async () => ({ orders: [], more: false }) });
+    expect(texts(await render(<PedidosScreen />))).toContain('Sin coincidencias');
+  });
+
+  it('Detalle muestra datos, avance, ubicación y dinero', async () => {
+    mockParams.mockReturnValue({ id: '12' });
+    setup({ order: async () => detail() });
+    const text = texts(await render(<PedidoScreen />));
+    for (const part of ['NC-000012', 'Clienta Ficticia', '0000000001', '10/12/2026 · 12:00', 'Cintura: 70 cm', '✓ Ajuste de cintura — Vestido', '○ Bastilla — Vestido', 'Asignado a Ana', '1/3', 'Mesa de práctica', '$450.00', '$225.00', 'Saldo pendiente']) {
+      expect(text).toContain(part);
+    }
+  });
+
+  it('Detalle sin permiso de cobro no muestra importes ni teléfono', async () => {
+    mockParams.mockReturnValue({ id: '12' });
+    const hidden = detail();
+    delete hidden.total_minor;
+    delete hidden.paid_minor;
+    delete hidden.balance_minor;
+    delete hidden.phone;
+    setup({ order: async () => hidden });
+    const text = texts(await render(<PedidoScreen />));
+    expect(text).not.toContain('Saldo pendiente');
+    expect(text).not.toContain('0000000001');
+    expect(text).toContain('NC-000012');
+  });
+
+  it('Detalle de un pedido que no existe muestra el error', async () => {
+    mockParams.mockReturnValue({ id: '999' });
+    setup({ order: async () => { throw new Error('404'); } });
+    expect(texts(await render(<PedidoScreen />))).toContain('Reintentar');
+  });
+
+  it('Agenda muestra la semana y las entregas del día elegido', async () => {
+    const agenda = jest.fn(async () => [order({ due_local: '2026-12-09T09:30', name: 'Clienta de hoy' }), order({ id: 14, due_local: '2026-12-11T16:00', name: 'Clienta del viernes' })]);
+    setup({ agenda });
+    const text = texts(await render(<AgendaScreen />));
+    expect(agenda).toHaveBeenCalledWith('2026-12-07', '2026-12-14');
+    expect(text).toContain('diciembre 2026');
+    expect(text).toContain('miércoles 9 de diciembre');
+    expect(text).toContain('1 entregas');
+    expect(text).toContain('Clienta de hoy');
+    expect(text).not.toContain('Clienta del viernes');
+    expect(text).toContain('09:30');
+  });
+
+  it('Listos muestra folio y nombre, o el aviso de vacío', async () => {
+    setup({ ready: async () => [{ id: 12, folio: 'NC-000012', name: 'Clienta Ficticia' }] });
+    expect(texts(await render(<ListosScreen />))).toContain('NC-000012 | Clienta Ficticia');
+    setup({ ready: async () => [] });
+    expect(texts(await render(<ListosScreen />))).toContain('No hay pedidos listos para recoger.');
+  });
+});

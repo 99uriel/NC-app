@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Nancy Couture",
+    "slug": "nc-app",
+    "scheme": "ncapp",
+    "version": "0.0.1",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "mx.nancycouture.app"
+    },
+    "plugins": ["expo-router", "expo-sqlite"]
+  }
+}

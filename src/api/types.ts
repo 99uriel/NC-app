@@ -1,0 +1,116 @@
+// Formato de las respuestas del servidor de la PC (office-8-bit, operativo_orders.py y
+// operativo_reports.py). Importes en centavos MXN. Las fechas *_local son hora del taller
+// sin zona ("2026-12-12T12:00"); las *_at son UTC.
+
+export type Role = 'admin' | 'nancy' | 'planchado' | 'sin_acceso';
+
+export type OrderState = 'pending' | 'work' | 'ironing' | 'review' | 'ready' | 'delivered' | 'cancelled';
+
+export type ProductionStage = 'received' | 'sewing' | 'ready' | 'delivered';
+
+export interface NcUser {
+  id: number;
+  username: string;
+  name: string;
+  role: Role;
+  roleLabel: string;
+  // Clave del permiso -> texto en español. Solo importan las claves.
+  permissions: Record<string, string>;
+  notices: boolean;
+}
+
+export interface HomeMetrics {
+  pending: number;
+  today: number;
+  tomorrow: number;
+  overdue: number;
+  ready: number;
+  late: number;
+  unread?: number;
+}
+
+export interface HomeData {
+  metrics: HomeMetrics;
+  day: string;
+  timezone: string;
+}
+
+export interface OrderSummary {
+  id: number;
+  folio: string;
+  state: OrderState;
+  production_stage: ProductionStage | null;
+  late: boolean;
+  due_local: string;
+  due_at: string;
+  created_at: string;
+  name: string;
+  summary: string | null;
+  locations: string | null;
+}
+
+export interface OrderList {
+  orders: OrderSummary[];
+  more: boolean;
+}
+
+export interface ReadyOrder {
+  id: number;
+  folio: string;
+  name: string;
+}
+
+export interface Garment {
+  id: number;
+  label: string;
+  location_id: number | null;
+  delivered_at: string | null;
+  location: string | null;
+  code: string | null;
+}
+
+export interface ServiceUnit {
+  id: number;
+  garment_id: number | null;
+  assigned_to: number | null;
+  started_at: string | null;
+  completed_at: string | null;
+  description: string;
+  notes: string;
+  garment: string | null;
+  worker: string | null;
+  completed_name: string | null;
+}
+
+export interface Movement {
+  garment: string;
+  event: 'receive' | 'move' | 'deliver';
+  occurred_at: string;
+  reason: string;
+  actor: string;
+  previous: string | null;
+  destination: string | null;
+}
+
+export interface OrderDetail extends OrderSummary {
+  client_id: number;
+  created_by: number;
+  updated_at: string;
+  version: number;
+  notes: string;
+  garments: Garment[];
+  units: ServiceUnit[];
+  // El servidor omite lo que el usuario no puede ver:
+  phone?: string; // requiere clients.search
+  measurements?: string; // requiere clients.search
+  total_minor?: number; // requiere permisos de cobro o reportes
+  paid_minor?: number;
+  balance_minor?: number;
+  movements?: Movement[]; // requiere orders.change o reports.read
+}
+
+export interface OrderQuery {
+  q?: string;
+  state?: string;
+  page?: number;
+}

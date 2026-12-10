@@ -1,0 +1,163 @@
+import { ApiError, kindFromStatus } from './errors';
+import type {
+  HomeData,
+  NcUser,
+  OrderDetail,
+  OrderList,
+  OrderQuery,
+  OrderSummary,
+  ReadyOrder,
+  Role,
+} from './types';
+
+export type { NcUser, Role } from './types';
+
+export interface SessionInfo {
+  user: NcUser;
+  csrf: string | null;
+  // Día de hoy en la zona del taller, según el servidor.
+  day: string | null;
+  timezone: string | null;
+}
+
+export interface ClientOptions {
+  baseUrl: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  // Ruta de la API. El modo demo usa /api/operativo-demo/ (base temporal, nunca datos reales).
+  apiPath?: string;
+}
+
+export const API_PATH = '/api/operativo/';
+const CSRF_HEADER = 'X-NC-CSRF';
+
+// Lee la respuesta de login y de me. Es el único lugar que conoce su forma.
+export function parseSession(body: unknown): SessionInfo {
+  const root = (body ?? {}) as Record<string, unknown>;
+  const raw = (root.user ?? root) as Record<string, unknown>;
+  if (typeof raw.id !== 'number' || typeof raw.username !== 'string') {
+    throw new ApiError('server', null, 'La respuesta del servidor no trae el usuario.');
+  }
+  const csrf = typeof root.csrf === 'string' ? root.csrf : null;
+  const permissions =
+    raw.permissions && typeof raw.permissions === 'object' && !Array.isArray(raw.permissions)
+      ? (raw.permissions as Record<string, string>)
+      : {};
+  return {
+    user: {
+      id: raw.id,
+      username: raw.username,
+      name: typeof raw.name === 'string' ? raw.name : raw.username,
+      role: raw.role as Role,
+      roleLabel: typeof raw.roleLabel === 'string' ? raw.roleLabel : String(raw.role ?? ''),
+      permissions,
+      notices: raw.notices === true,
+    },
+    csrf,
+    day: typeof root.day === 'string' ? root.day : null,
+    timezone: typeof root.timezone === 'string' ? root.timezone : null,
+  };
+}
+
+// Arma ?a=1&b=2 sin URLSearchParams (en React Native no está completo).
+export function queryString(params: Record<string, string | number | undefined>): string {
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === '') continue;
+    parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+  }
+  return parts.length ? `?${parts.join('&')}` : '';
+}
+
+export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, apiPath = API_PATH }: ClientOptions) {
+  let csrf: string | null = null;
+
+  async function request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      // El servidor rechaza con 403 un origen distinto al configurado.
+      Origin: baseUrl,
+    };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (method !== 'GET' && csrf) headers[CSRF_HEADER] = csrf;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response: Response;
+    try {
+      response = await fetchImpl(`${baseUrl}${apiPath}${path}`, {
+        method,
+        headers,
+        credentials: 'include',
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new ApiError('timeout', null, 'Tiempo de espera agotado.');
+      }
+      throw new ApiError('network', null, error instanceof Error ? error.message : 'Sin conexión.');
+    } finally {
+      clearTimeout(timer);
+    }
+
+    let payload: unknown = null;
+    const text = await response.text();
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = null;
+      }
+    }
+    if (!response.ok) {
+      const detail = (payload as { error?: unknown } | null)?.error;
+      throw new ApiError(
+        kindFromStatus(response.status),
+        response.status,
+        typeof detail === 'string' ? detail : `Error ${response.status}`,
+      );
+    }
+    return payload;
+  }
+
+  return {
+    async login(username: string, password: string): Promise<SessionInfo> {
+      csrf = null;
+      const session = parseSession(await request('POST', 'login', { username, password }));
+      csrf = session.csrf;
+      return session;
+    },
+    async me(): Promise<SessionInfo> {
+      const session = parseSession(await request('GET', 'me'));
+      csrf = session.csrf ?? csrf;
+      return session;
+    },
+    async home(): Promise<HomeData> {
+      return (await request('GET', 'home')) as HomeData;
+    },
+    async orders(query: OrderQuery = {}): Promise<OrderList> {
+      return (await request('GET', `orders${queryString({ q: query.q, state: query.state, page: query.page })}`)) as OrderList;
+    },
+    async order(id: number): Promise<OrderDetail> {
+      return (await request('GET', `orders/${id}`)) as OrderDetail;
+    },
+    async ready(): Promise<ReadyOrder[]> {
+      const body = (await request('GET', 'ready')) as { orders: ReadyOrder[] };
+      return body.orders;
+    },
+    // Entregas con fecha desde `from` (incluida) hasta `to` (no incluida), de 1 a 31 días.
+    async agenda(from: string, to: string): Promise<OrderSummary[]> {
+      return (await request('GET', `agenda${queryString({ from, to })}`)) as OrderSummary[];
+    },
+    async logout(): Promise<void> {
+      try {
+        await request('POST', 'logout', {});
+      } finally {
+        csrf = null;
+      }
+    },
+  };
+}
+
+export type NcClient = ReturnType<typeof createClient>;
