@@ -17,6 +17,7 @@ function Routes() {
           <Stack.Screen name="listos" />
           <Stack.Screen name="nuevo-pedido" />
           <Stack.Screen name="pendientes" />
+          <Stack.Screen name="cobro/[id]" />
         </Stack.Protected>
         <Stack.Protected guard={status !== 'signedIn'}>
           <Stack.Screen name="login" />

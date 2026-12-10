@@ -1,5 +1,5 @@
-import { useLocalSearchParams } from 'expo-router';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { useAuth } from '../../src/auth/AuthProvider';
 import { Card, ErrorBox, Loading, Screen, ScreenHeader, StatusBadge } from '../../src/components/ui';
@@ -19,7 +19,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 export default function PedidoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
-  const { read, timezone } = useAuth();
+  const router = useRouter();
+  const { read, timezone, can } = useAuth();
   const { data: order, error, loading, refreshing, reload, retry } = useLoad(
     () => read((c) => c.order(orderId), (db, ctx) => orderFromCache(db, orderId, ctx)),
     orderId,
@@ -132,6 +133,11 @@ export default function PedidoScreen() {
                 <Text className="text-sm text-cafe/70">Saldo pendiente</Text>
                 <Text className="text-lg font-semibold text-cafe">{money(order.balance_minor ?? 0)}</Text>
               </View>
+              {can('payments.create') && order.state !== 'cancelled' && (order.balance_minor ?? 0) > 0 ? (
+                <Pressable onPress={() => router.push(`/cobro/${order.id}`)} className="mt-2 items-center rounded-lg bg-cafe py-2.5">
+                  <Text className="text-sm font-semibold text-marfil">Registrar cobro</Text>
+                </Pressable>
+              ) : null}
             </Card>
           </View>
         ) : null}

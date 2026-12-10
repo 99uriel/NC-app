@@ -186,6 +186,21 @@ describe('pantallas de la Fase 1', () => {
     expect(text).toContain('NC-000012');
   });
 
+  it('Detalle ofrece Registrar cobro solo con permiso y saldo', async () => {
+    mockParams.mockReturnValue({ id: '12' });
+    setup({ order: async () => detail() }, ['orders.read', 'payments.create']);
+    const tree = await render(<PedidoScreen />);
+    expect(texts(tree)).toContain('Registrar cobro');
+    let node = tree.root.findAllByType(Text).find((t) => t.props.children === 'Registrar cobro') ?? null;
+    while (node && typeof node.props.onPress !== 'function') node = node.parent;
+    act(() => node?.props.onPress());
+    expect(mockRouter.push).toHaveBeenCalledWith('/cobro/12');
+    setup({ order: async () => detail({ balance_minor: 0 }) }, ['orders.read', 'payments.create']);
+    expect(texts(await render(<PedidoScreen />))).not.toContain('Registrar cobro');
+    setup({ order: async () => detail() });
+    expect(texts(await render(<PedidoScreen />))).not.toContain('Registrar cobro');
+  });
+
   it('Detalle de un pedido que no existe muestra el error', async () => {
     mockParams.mockReturnValue({ id: '999' });
     setup({ order: async () => { throw new Error('404'); } });
