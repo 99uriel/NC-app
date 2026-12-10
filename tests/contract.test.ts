@@ -204,6 +204,10 @@ maybe('contrato con el servidor real', () => {
       // Misma clave con otro importe: conflicto. Versión vieja con otra clave: conflicto.
       expect((await client.addPayment(created.id, { ...payload, amount_minor: 100 }).catch((e) => e)).kind).toBe('conflict');
       expect((await client.addPayment(created.id, { ...payload, request_key: 'nc-contrato-cobro-0002' }).catch((e) => e)).kind).toBe('conflict');
+      // Liquidación: el saldo exacto con la versión vigente deja el pedido en cero.
+      const settled = await client.addPayment(created.id, { kind: 'settlement', method: 'cash', amount_minor: 30000, reference: '', version: again.version, request_key: 'nc-contrato-cobro-0003' });
+      expect(settled.balance_minor).toBe(0);
+      expect(settled.payments?.map((p) => p.kind)).toEqual(['partial', 'settlement']);
     });
 
     it('un folio inexistente da not_found', async () => {

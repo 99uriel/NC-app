@@ -44,11 +44,11 @@ datos reales hasta que Uriel revise la prueba en el Motorola.**
    dice "por confirmar". Encender el Wi-Fi y esperar o tocar "Sincronizar ahora": sigue habiendo
    un solo cobro en la PC.
 
-## 3.2 Liquidación — pendiente
+## 3.2 Liquidación — HECHO en `estructura/fase3-liquidacion`
 
 - Misma ruta con `kind: "settlement"` y `amount_minor` igual al saldo exacto (la PC exige eso).
-- En la pantalla de cobro: botón "Liquidar saldo" que llena el importe con el saldo. Hoy la app lo
-  bloquea a propósito ("regístrala en la PC").
+- En la pantalla de cobro: botón "Liquidar saldo" que llena el importe con el saldo. Si el
+  importe es el saldo exacto se envía como liquidación; si es menor, como abono.
 - Suma en el día del cobro y conserva la fecha de la venta (lo hace la PC).
 
 ## 3.3 Entrega — pendiente

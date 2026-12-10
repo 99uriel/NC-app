@@ -1,4 +1,4 @@
-import { addDays, dueCaption, localDue, longDay, money, monthYear, stageLabel, syncCaption, weekStart } from '../src/format';
+import { addDays, dueCaption, localDue, longDay, money, monthYear, pesos, stageLabel, syncCaption, weekStart } from '../src/format';
 import { validFilter } from '../src/orders/filters';
 
 describe('money (centavos MXN)', () => {
@@ -64,5 +64,13 @@ describe('última sincronización', () => {
   it('sin sincronizar dice nunca', () => {
     expect(syncCaption(null, now, 'America/Monterrey')).toBe('nunca');
     expect(syncCaption('basura', now, 'America/Monterrey')).toBe('nunca');
+  });
+});
+
+describe('pesos para un campo de importe', () => {
+  it('quita los centavos en cero y deja dos si hay', () => {
+    expect(pesos(30000)).toBe('300');
+    expect(pesos(22550)).toBe('225.50');
+    expect(pesos(5)).toBe('0.05');
   });
 });

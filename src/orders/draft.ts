@@ -2,7 +2,7 @@
 // reflejan create_order, payment_values y due_date de office-8-bit; el servidor las vuelve a
 // validar, esto solo evita guardar en la cola algo que se sabe que va a fallar.
 import type { ConfigData, NewOrderPayload, PaymentKind, PaymentMethod } from '../api/types';
-import { cents, money, zonedParts } from '../format';
+import { cents, money, pesos, zonedParts } from '../format';
 
 export class DraftError extends Error {}
 
@@ -71,8 +71,7 @@ export function draftTotal(draft: OrderDraft): number {
 
 // Ayuda "50 %": la mitad del total, en pesos como se escribe ("225" o "225.50").
 export function halfAdvance(draft: OrderDraft): string {
-  const half = Math.round(draftTotal(draft) / 2);
-  return half % 100 === 0 ? String(half / 100) : `${Math.floor(half / 100)}.${String(half % 100).padStart(2, '0')}`;
+  return pesos(Math.round(draftTotal(draft) / 2));
 }
 
 export function paidAmount(draft: OrderDraft): number {

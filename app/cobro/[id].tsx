@@ -5,7 +5,7 @@ import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-nativ
 import type { OrderDetail, PaymentMethod } from '../../src/api/types';
 import { errorText, useAuth } from '../../src/auth/AuthProvider';
 import { Card, Chip, ErrorBox, Loading, Screen, ScreenHeader } from '../../src/components/ui';
-import { money, receivedDay } from '../../src/format';
+import { money, pesos, receivedDay } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
 import { DraftError, makeRequestKey } from '../../src/orders/draft';
 import { buildPayment } from '../../src/orders/payment';
@@ -182,6 +182,9 @@ export default function CobroScreen() {
               keyboardType="decimal-pad"
               maxLength={12}
             />
+            <Pressable onPress={() => setAmount(pesos(balance))} className="mt-2 self-start rounded-lg border border-cafe px-3 py-1.5">
+              <Text className="text-sm font-semibold text-cafe">Liquidar saldo ({money(balance)})</Text>
+            </Pressable>
             <View className="mt-3 flex-row">
               {METHODS.map(([value, label]) => (
                 <Chip key={value} label={label} active={method === value} onPress={() => setMethod(value)} />

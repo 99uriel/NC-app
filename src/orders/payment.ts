@@ -1,5 +1,5 @@
-// Cobro posterior al alta (abono). Mismas reglas que payment_values de office-8-bit; la PC las
-// vuelve a validar. La liquidación (cobrar todo el saldo) es la siguiente pieza de la Fase 3.
+// Cobro posterior al alta: abono (parte del saldo) o liquidación (el saldo exacto). Mismas reglas
+// que payment_values de office-8-bit; la PC las vuelve a validar.
 import type { OrderDetail, PaymentMethod, PaymentPayload } from '../api/types';
 import { cents } from '../format';
 import { DraftError } from './draft';
@@ -21,9 +21,8 @@ export function buildPayment(
   const amount = cents(form.amount);
   if (amount === null || amount < 1) throw new DraftError('Escribe el importe en pesos, con hasta dos decimales.');
   if (amount > balance) throw new DraftError('El importe es mayor que el saldo pendiente.');
-  // shortcut: solo abonos; cobrar el saldo completo (liquidación) llega en la siguiente pieza.
-  if (amount === balance) throw new DraftError('Eso liquida el saldo completo. La liquidación todavía no está en la app: regístrala en la PC.');
   const reference = form.reference.trim();
   if (reference.length > 120) throw new DraftError('La referencia admite hasta 120 letras.');
-  return { kind: 'partial', method: form.method, amount_minor: amount, reference, version: order.version, request_key: requestKey };
+  // La PC exige "settlement" si y solo si el importe es el saldo exacto.
+  return { kind: amount === balance ? 'settlement' : 'partial', method: form.method, amount_minor: amount, reference, version: order.version, request_key: requestKey };
 }

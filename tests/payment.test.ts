@@ -26,9 +26,28 @@ describe('reglas del cobro', () => {
     ['0', /importe/],
     ['12.345', /importe/],
     ['600.01', /mayor que el saldo/],
-    ['600', /liquida el saldo completo/],
   ])('rechaza el importe "%s"', (amount, message) => {
     expect(() => buildPayment(ORDER, { amount, method: 'cash', reference: '' }, KEY)).toThrow(message);
+  });
+
+  it('el saldo exacto se envía como liquidación', () => {
+    expect(buildPayment(ORDER, { amount: '600', method: 'cash', reference: '' }, KEY)).toEqual(
+      expect.objectContaining({ kind: 'settlement', amount_minor: 60000 }),
+    );
+    expect(buildPayment(ORDER, { amount: '599.99', method: 'cash', reference: '' }, KEY).kind).toBe('partial');
+  });
+
+  it('abono y luego liquidación dejan el saldo en cero, sin duplicar', async () => {
+    const db = await createTestDb();
+    const pc = createFakePc(60000);
+    const first = { userId: 1, orderId: 7, folio: 'NC-000007', payload: buildPayment(pc.order(), { amount: '300', method: 'transfer', reference: '' }, 'nc-cobro-prueba-0101') };
+    expect((await sendPayment(db, pc, first, NOW)).status).toBe('sent');
+    const second = { ...first, payload: buildPayment(pc.order(), { amount: '300', method: 'cash', reference: '' }, 'nc-cobro-prueba-0102') };
+    expect(second.payload.kind).toBe('settlement');
+    expect((await sendPayment(db, pc, second, NOW)).status).toBe('sent');
+    expect((await sendPayment(db, pc, second, NOW)).status).toBe('sent'); // reintento
+    expect(pc.payments.map((p) => p.kind)).toEqual(['partial', 'settlement']);
+    expect(pc.order().balance_minor).toBe(0);
   });
 
   it('no cobra pedidos cancelados, sin saldo, ni referencias largas', () => {

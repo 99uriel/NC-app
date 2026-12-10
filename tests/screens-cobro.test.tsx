@@ -131,13 +131,27 @@ describe('Registrar cobro', () => {
     expect(await listPending(db, 1)).toEqual([]);
   });
 
-  it('no deja liquidar todavía ni pasar del saldo', async () => {
+  it('Liquidar saldo llena el saldo exacto y deja el pedido sin saldo', async () => {
     const pc = createFakePc(60000);
     setup(pc);
     const tree = await render();
-    await type(tree, 'Importe del cobro', '600');
+    await press(tree, 'Liquidar saldo ($600.00)');
+    const input = tree.root.findAllByType(TextInput).find((n) => n.props.accessibilityLabel === 'Importe del cobro');
+    expect(input?.props.value).toBe('600');
     await press(tree, 'Registrar cobro');
-    expect(texts(tree)).toContain('regístrala en la PC');
+    const text = texts(tree);
+    expect(text).toContain('Liquidación · Efectivo');
+    expect(text).toContain('Este pedido no tiene saldo pendiente.');
+    expect(pc.payments).toHaveLength(1);
+  });
+
+  it('no deja pasar del saldo', async () => {
+    const pc = createFakePc(60000);
+    setup(pc);
+    const tree = await render();
+    await type(tree, 'Importe del cobro', '600.01');
+    await press(tree, 'Registrar cobro');
+    expect(texts(tree)).toContain('mayor que el saldo');
     expect(pc.payments).toHaveLength(0);
     expect(await listPending(db, 1)).toEqual([]);
   });

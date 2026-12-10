@@ -137,6 +137,11 @@ export function dayInZone(now: Date, timezone: string | null): string {
   return zonedParts(now, timezone).day;
 }
 
+// 22550 -> "225.50"; 30000 -> "300". Para llenar un campo de importe en pesos.
+export function pesos(minor: number): string {
+  return minor % 100 === 0 ? String(minor / 100) : `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, '0')}`;
+}
+
 // "450", "450.5", "1,200.25" -> centavos. Null si no es un importe válido (hasta 2 decimales).
 export function cents(value: string): number | null {
   const text = value.trim().replace(/,/g, '');
