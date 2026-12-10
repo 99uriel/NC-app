@@ -4,8 +4,8 @@ Actualizado: 10 dic 2026, por [CLAUDE] Claude. Léelo después de `AGENTS.md`.
 
 ## Cómo empezar la conversación nueva
 
-1. Trabaja desde la rama **`estructura/fase3-corte`**: es la más nueva y ya incluye todas las
-   anteriores. `main` todavía no tiene nada de esto (Uriel no ha aprobado integrar).
+1. Trabaja desde **`main`**: desde el 10 dic 2026 tiene todo (Uriel lo autorizó; si la prueba en
+   ROCKET encuentra fallas, se corrigen en ramas nuevas).
 2. Lee, en este orden: `AGENTS.md` (reglas y **pendientes**), este archivo, `Consejo.md` (última
    entrada), `docs/plan-fase3.md` y `docs/guia-prueba-noche.md`.
 3. Comprueba que todo pase: `npm ci`, `npx tsc --noEmit`, `npx expo lint`, `npx jest`
@@ -41,7 +41,8 @@ manda: la app reutiliza sus reglas (cobros, gastos, corte) y no tiene registros 
 - Corte: las colaboradoras capturan el efectivo contado y cada gasto de caja (concepto y
   monto); Uriel valida. Va solo en línea porque la PC no le pone `request_key`.
 - Entrega (3.3) se hace **después** de la prueba de cobro en el Motorola.
-- No integrar a `main` ni usar datos reales hasta que Uriel revise la prueba.
+- Todo se integró a `main` el 10 dic 2026 por orden de Uriel; las fallas de la prueba se corrigen
+  después. Nada de datos reales hasta que Uriel revise la prueba.
 - Paquete Android: `mx.nancycouture.app`. No tocar el repo de Office 8-Bit (solo leerlo).
 
 ## Lo que se comprobó en la nube (10 dic 2026)

@@ -30,8 +30,8 @@ sin cifrar no responde. Lo que falta es lo que solo se puede hacer en la PC y en
 En PowerShell, dentro de tu carpeta de NC-app:
 
 ```
-git fetch origin estructura/fase3-corte
-git checkout estructura/fase3-corte
+git checkout main
+git pull
 npm ci
 npx tsc --noEmit
 npx jest

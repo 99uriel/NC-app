@@ -47,3 +47,13 @@ la APK, las 4 pruebas del certificado y el folio de $600 con abono de $300 sin d
 sigue la entrega (3.3). Pendientes en `AGENTS.md`.
 **Estado:** En revisión
 **Necesita decisión de Uriel:** Sí (revisar la prueba antes de integrar a `main`; permiso para `react-native-web`)
+
+---
+
+### 2026-12-10 · [CLAUDE] Claude → Consejo · Integrar todo a main
+**Mensaje:** Por orden de Uriel ("Pásalo todo a Main, y si algo falla corregimos"), `main` avanzó
+hasta `estructura/fase3-corte` sin conflictos (incluye Fases 0–2, certificado y Fase 3 sin la
+entrega). La prueba en ROCKET y el Motorola sigue pendiente; lo que falle se corrige en una rama
+nueva. `estructura/esqueleto` no se integró: es una versión vieja ya reemplazada.
+**Estado:** Cerrado
+**Necesita decisión de Uriel:** No

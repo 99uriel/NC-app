@@ -48,12 +48,13 @@ Al inicio de cada entrada en `Consejo.md` (cuando exista) y como
 
 ## Pendientes (actualizado 10 dic 2026 por [CLAUDE] Claude)
 
-Contexto completo para retomar: `docs/contexto/README.md`. Rama más nueva: `estructura/fase3-corte`.
+Contexto completo para retomar: `docs/contexto/README.md`. Todo está en `main`.
 
 1. **Prueba en ROCKET y el Motorola** con `docs/guia-prueba-noche.md` (Uriel en la PC):
    certificado, APK, las 4 pruebas del certificado, folio de $600 con abono de $300 por
    transferencia sin duplicar, y `npm run test:contract`.
-2. **Revisión de Uriel** de esa prueba. Hasta entonces: nada a `main` y nada de datos reales.
+2. **Revisión de Uriel** de esa prueba; lo que falle se corrige en una rama nueva. Hasta entonces:
+   nada de datos reales.
 3. **3.3 Entrega y cobro** (después de la prueba): ver `docs/plan-fase3.md`.
 4. **Capturas de pantalla**: necesitan `react-native-web` (dependencia nueva, gratis): esperar el
    permiso de Uriel.
