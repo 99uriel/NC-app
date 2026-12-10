@@ -18,7 +18,9 @@ Write-Host "`nHerramientas" -ForegroundColor Cyan
 $git = Version git --version
 if ($git) { Bien $git } else { Falta "Git" "Instala Git para Windows (gratis), trae Git Bash y openssl." }
 
-$node = Version node -v
+# '-v' va entre comillas: sin ellas PowerShell lo toma como opción de la función, Node arranca
+# sin argumento, abre su consola y el revisor se queda esperando.
+$node = Version node '-v'
 if ($node -and [int]($node.TrimStart('v').Split('.')[0]) -ge 20) { Bien "Node $node" }
 elseif ($node) { Falta "Node $node es viejo" "Instala Node 22 LTS (gratis) de nodejs.org." }
 else { Falta "Node" "Instala Node 22 LTS (gratis) de nodejs.org." }
@@ -26,12 +28,18 @@ else { Falta "Node" "Instala Node 22 LTS (gratis) de nodejs.org." }
 $python = Version python --version
 if ($python -and $python -match 'Python 3') { Bien $python } else { Falta "Python 3" "Instala Python 3 (gratis) de python.org y marca 'Add to PATH'." }
 
-$openssl = "$env:ProgramFiles\Git\usr\bin\openssl.exe"
-if (Test-Path $openssl) { Bien "openssl de Git Bash" } else { Falta "openssl" "Viene con Git para Windows; reinstala Git con las opciones de siempre." }
+# Git puede estar en otra unidad o en "Program Files (x86)": se busca junto al git que responde.
+$gitExe = (Get-Command git -ErrorAction SilentlyContinue).Source
+$gitRaiz = if ($gitExe) { Split-Path (Split-Path $gitExe) } else { "$env:ProgramFiles\Git" }
+$openssl = @("$gitRaiz\usr\bin\openssl.exe", "$gitRaiz\mingw64\bin\openssl.exe", "$env:ProgramFiles\Git\usr\bin\openssl.exe") |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($openssl) { Bien "openssl de Git Bash ($openssl)" } else { Falta "openssl" "Viene con Git para Windows; reinstala Git con las opciones de siempre." }
 
 Write-Host "`nAndroid" -ForegroundColor Cyan
-$java = "$env:ProgramFiles\Android\Android Studio\jbr\bin\java.exe"
-if (Test-Path $java) { Bien "Java de Android Studio" } else { Falta "Java de Android Studio" "Abre Android Studio una vez; si lo instalaste en otra carpeta, avisale a Claude." }
+# Java 17 o más nuevo: el de JAVA_HOME o el que trae Android Studio en su carpeta de siempre.
+$java = @("$env:JAVA_HOME\bin\java.exe", "$env:ProgramFiles\Android\Android Studio\jbr\bin\java.exe") |
+    Where-Object { $_ -notmatch '^\\bin' -and (Test-Path $_) } | Select-Object -First 1
+if ($java) { Bien "Java ($java)" } else { Falta "Java de Android Studio" "Abre Android Studio una vez; si lo instalaste en otra carpeta, avisale a Claude." }
 
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 if (Test-Path $adb) {
