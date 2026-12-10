@@ -43,6 +43,17 @@ Hecho en `estructura/escritura-offline` (los 7 puntos de abajo):
 
 Pendiente de comprobar en la PC: la prueba de contrato contra office-8-bit en modo demo (no se tocó el cliente de API) y un pedido real de punta a punta en el celular.
 
+## Ajustes, certificado y Fase 3 (10 dic 2026, tarde)
+
+- `estructura/ajustes-fase2`: fecha y hora de entrega con el calendario y el reloj del teléfono
+  (`@react-native-community/datetimepicker`), botón "Es otra clienta: enviar como nueva" en
+  Pendientes cuando la PC rechaza por clienta duplicada, y bloqueo con huella, patrón o PIN del
+  celular (`expo-local-authentication`). Dependencias aprobadas por Uriel.
+- `estructura/certificado-nc`: autoridad local de NC, APK que solo confía en ella para la
+  dirección de Office 8-Bit. Ver `docs/certificado-nc.md`.
+- `estructura/fase3-cobros`: plan en `docs/plan-fase3.md` y registro de cobros (abonos) sin
+  duplicados.
+
 ## Lo que faltaba en la Fase 2 (la parte visible)
 
 1. Pantalla **Nuevo pedido**: buscar clienta (con aviso de duplicado y `confirm_new`), medidas, servicios del catálogo, tipo y método de pago, anticipo (con ayuda "50 %"), fecha y hora de entrega, ubicación, número de prendas, notas y motivo de horario especial.
