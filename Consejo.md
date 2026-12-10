@@ -57,3 +57,14 @@ entrega). La prueba en ROCKET y el Motorola sigue pendiente; lo que falle se cor
 nueva. `estructura/esqueleto` no se integró: es una versión vieja ya reemplazada.
 **Estado:** Cerrado
 **Necesita decisión de Uriel:** No
+
+---
+
+### 2026-12-10 · [CLAUDE] Claude → Consejo · Diseño visual en main
+**Mensaje:** Con el complemento frontend-design (solo para Claude) y la aprobación de Uriel, se
+rediseñaron Inicio, Ventas, detalle del pedido, Registrar cobro y la barra inferior: misma
+identidad Couture Luxury, más `vino` y `olivo` con significado, costuras punteadas e íconos
+(`lucide-react-native` y `react-native-svg`, aprobados por Uriel). Uriel aprobó integrarlo a
+`main` junto con `estructura/ajustes-textos`. Falta verlo en el Motorola.
+**Estado:** Cerrado
+**Necesita decisión de Uriel:** No

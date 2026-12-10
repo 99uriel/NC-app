@@ -29,13 +29,19 @@ manda: la app reutiliza sus reglas (cobros, gastos, corte) y no tiene registros 
 | `estructura/fase3-liquidacion` | 3.2 Botón "Liquidar saldo" |
 | `estructura/fase3-gastos` | 3.5 Gastos del taller (Ventas → Registrar gasto), también sin conexión |
 | `estructura/fase3-corte` | 3.4 Corte de caja ciego y validación de administración; guía de la prueba en ROCKET |
+| `estructura/ajustes-textos` | Quita el aviso viejo de cobro en el detalle |
+| `estructura/diseno-visual` | Jerarquía visual, colores con significado, costuras e íconos |
 
 ## Decisiones ya tomadas por Uriel (no volver a preguntar)
 
 - Presupuesto $0. Repo público: nada de credenciales ni datos reales.
 - Tablas locales aprobadas: `cache_orders`, `cache_clients`, `cache_config`, `outbox`,
   `local_meta`. Los cobros y gastos por enviar viven en `local_meta` (sin cambiar el esquema).
-- Dependencias aprobadas: `@react-native-community/datetimepicker`, `expo-local-authentication`.
+- Dependencias aprobadas: `@react-native-community/datetimepicker`, `expo-local-authentication`,
+  `lucide-react-native` y `react-native-svg` (íconos).
+- Diseño: se conserva la identidad Couture Luxury (marfil, crema, café, dorado) y se suman solo
+  `vino` (por cobrar o atraso) y `olivo` (hecho o liquidado). Un solo bloque fuerte por pantalla,
+  listas separadas con `Seam` (costura punteada) y `MenuRow` con ícono, en `src/components/ui.tsx`.
 - Certificado: autoridad local de NC; la APK trae solo su certificado público y solo para la
   dirección de la PC. Sin HTTP de respaldo. Ver `docs/certificado-nc.md`.
 - Corte: las colaboradoras capturan el efectivo contado y cada gasto de caja (concepto y
