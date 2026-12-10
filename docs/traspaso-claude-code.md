@@ -2,6 +2,9 @@
 
 Fecha: 10 dic 2026. Este documento deja el proyecto listo para continuar en Claude Code.
 
+> **Al día (10 dic 2026, noche):** el estado vigente, las ramas y lo que sigue están en
+> `docs/contexto/README.md`, y los pendientes en `AGENTS.md`. La tabla de abajo es histórica.
+
 ## Ramas y estado
 
 | Rama | Contenido | ¿En GitHub? |

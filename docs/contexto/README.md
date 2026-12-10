@@ -1,0 +1,58 @@
+# Contexto para retomar NC-app en una conversación nueva
+
+Actualizado: 10 dic 2026, por [CLAUDE] Claude. Léelo después de `AGENTS.md`.
+
+## Cómo empezar la conversación nueva
+
+1. Trabaja desde la rama **`estructura/fase3-corte`**: es la más nueva y ya incluye todas las
+   anteriores. `main` todavía no tiene nada de esto (Uriel no ha aprobado integrar).
+2. Lee, en este orden: `AGENTS.md` (reglas y **pendientes**), este archivo, `Consejo.md` (última
+   entrada), `docs/plan-fase3.md` y `docs/guia-prueba-noche.md`.
+3. Comprueba que todo pase: `npm ci`, `npx tsc --noEmit`, `npx expo lint`, `npx jest`
+   (172 pasan, 18 se saltan porque necesitan la PC).
+
+## Qué es
+
+APK nativa (Expo, React Native, TypeScript) para NC Operativo. Habla con el servidor local de
+Office 8-Bit en la PC (ROCKET), ruta `/api/operativo/`, solo por HTTPS en la red privada. La PC
+manda: la app reutiliza sus reglas (cobros, gastos, corte) y no tiene registros propios.
+
+## Ramas (cada una sale de la anterior)
+
+| Rama | Qué trae |
+|---|---|
+| `estructura/esqueleto`, `estructura/lectura` | Fases 0 y 1: esqueleto y pantallas de lectura |
+| `estructura/escritura-offline` | Fase 2: pedido nuevo, cola de envíos, sincronización, uso sin conexión |
+| `estructura/ajustes-fase2` | Calendario y reloj del teléfono, "Es otra clienta", bloqueo con huella/patrón/PIN |
+| `estructura/certificado-nc` | Autoridad de certificados local de NC; la APK solo confía en ella para la PC |
+| `estructura/fase3-cobros` | 3.1 Registrar cobro (abono) sin duplicar |
+| `estructura/fase3-liquidacion` | 3.2 Botón "Liquidar saldo" |
+| `estructura/fase3-gastos` | 3.5 Gastos del taller (Ventas → Registrar gasto), también sin conexión |
+| `estructura/fase3-corte` | 3.4 Corte de caja ciego y validación de administración; guía de la prueba en ROCKET |
+
+## Decisiones ya tomadas por Uriel (no volver a preguntar)
+
+- Presupuesto $0. Repo público: nada de credenciales ni datos reales.
+- Tablas locales aprobadas: `cache_orders`, `cache_clients`, `cache_config`, `outbox`,
+  `local_meta`. Los cobros y gastos por enviar viven en `local_meta` (sin cambiar el esquema).
+- Dependencias aprobadas: `@react-native-community/datetimepicker`, `expo-local-authentication`.
+- Certificado: autoridad local de NC; la APK trae solo su certificado público y solo para la
+  dirección de la PC. Sin HTTP de respaldo. Ver `docs/certificado-nc.md`.
+- Corte: las colaboradoras capturan el efectivo contado y cada gasto de caja (concepto y
+  monto); Uriel valida. Va solo en línea porque la PC no le pone `request_key`.
+- Entrega (3.3) se hace **después** de la prueba de cobro en el Motorola.
+- No integrar a `main` ni usar datos reales hasta que Uriel revise la prueba.
+- Paquete Android: `mx.nancycouture.app`. No tocar el repo de Office 8-Bit (solo leerlo).
+
+## Lo que se comprobó en la nube (10 dic 2026)
+
+Con una copia del servidor real de Office 8-Bit y datos inventados: prueba de contrato 18/18
+por HTTP y por HTTPS con el certificado de NC; un certificado de otra autoridad se rechaza; sin
+cifrar no responde. La APK no se pudo armar en la nube (sin acceso al SDK de Android).
+
+## Detalles que ahorran tiempo
+
+- `expo install` falla en la nube (api.expo.dev bloqueado): usar `EXPO_OFFLINE=1 npx expo install`.
+- La prueba de contrato no se repite sobre el mismo servidor: reiniciarlo antes de cada corrida.
+- Con HTTPS, la PC no deja crear la primera cuenta por la red (403): se crea antes, por HTTP local.
+- El servidor de la PC: `operativo/operativo_*.py` y `server/__init__.py` en Office 8-Bit.

@@ -15,7 +15,7 @@ datos reales hasta que Uriel revise la prueba en el Motorola.**
 - **Las pantallas aprobadas no cambian.** Lo nuevo se abre con botones desde el detalle del pedido.
 - Importes en centavos MXN; día de ventas y corte en America/Monterrey.
 
-## 3.1 Cobros (abonos) — HECHO en esta rama
+## 3.1 Cobros (abonos) — HECHO (rama `estructura/fase3-cobros`)
 
 - Pantalla `app/cobro/[id].tsx`, botón "Registrar cobro" en el detalle si el usuario tiene
   `payments.create`, el pedido no está cancelado y tiene saldo.
