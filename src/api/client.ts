@@ -5,6 +5,9 @@ import type {
   HomeData,
   NewOrderPayload,
   PaymentPayload,
+  CashApprovePayload,
+  CashClosePayload,
+  CashState,
   ExpensePayload,
   NcUser,
   OrderDetail,
@@ -176,6 +179,16 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     // Registra un gasto del taller. Reenviar el mismo cuerpo devuelve el mismo gasto.
     async addExpense(payload: ExpensePayload): Promise<{ id: number }> {
       return (await request('POST', 'sales/expenses', payload)) as { id: number };
+    },
+    async cash(day: string): Promise<CashState> {
+      return (await request('GET', `cash${queryString({ date: day })}`)) as CashState;
+    },
+    // Sin request_key en la PC: solo en línea, nunca por la cola.
+    async closeCash(payload: CashClosePayload): Promise<CashState> {
+      return (await request('POST', 'cash', payload)) as CashState;
+    },
+    async approveCash(payload: CashApprovePayload): Promise<CashState> {
+      return (await request('POST', 'cash/approve', payload)) as CashState;
     },
     async logout(): Promise<void> {
       try {

@@ -62,7 +62,7 @@ datos reales hasta que Uriel revise la prueba en el Motorola.**
   `request_key`; un reintento con el pedido ya entregado responde el pedido (no duplica), pero
   hay que probarlo contra la PC antes de permitirla sin conexión.
 
-## 3.4 Corte de caja — pendiente
+## 3.4 Corte de caja — HECHO (rama `estructura/fase3-corte`)
 
 La PC ya tiene el corte "a ciegas" (`operativo_cash.py`), que es lo que se necesita:
 
@@ -77,6 +77,10 @@ La PC ya tiene el corte "a ciegas" (`operativo_cash.py`), que es lo que se neces
   diferencia pasa de $10). `POST cash/configure` fija fondo inicial y retiros.
 - `POST cash` **no lleva `request_key`**: reenviarlo podría gastar un intento. Por eso el corte se
   envía solo con conexión y, antes de reintentar, se lee el estado del día (`GET cash`).
+- En la app: Ventas → "Corte de caja". Pide confirmación antes de enviar (hay 3 intentos). Si
+  falla el envío, vuelve a leer el día: si la PC sí lo guardó, ya no deja enviarlo otra vez.
+  Uriel (admin) ve fondo, cobros en efectivo, retiros, transferencias, lo esperado, cada intento
+  con sus gastos y autoriza. El fondo inicial y los retiros se siguen ajustando en la PC.
 - Nota: `docs/especificacion-completa-nc.md` solo describe `cash_closures`; la PC actual usa
   además `cash_days` y `cash_attempts`. Manda lo que dice el código de la PC.
 

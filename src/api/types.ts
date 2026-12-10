@@ -176,3 +176,52 @@ export interface PaymentPayload {
   version: number;
   request_key: string;
 }
+
+// Corte de caja ciego (operativo_cash.py). La colaboradora no ve lo esperado; solo admin.
+export type CashStatus = 'new' | 'review' | 'mismatch' | 'locked' | 'approved';
+
+export interface CashExpense {
+  concept: string;
+  amount_minor: number;
+}
+
+export interface CashAttempt {
+  id: number;
+  actor: string;
+  counted_minor: number;
+  expected_minor: number;
+  difference_minor: number;
+  expenses: CashExpense[];
+  notes: string;
+  status: 'review' | 'mismatch';
+  sent_at: string;
+}
+
+export interface CashState {
+  day: string;
+  status: CashStatus;
+  counted_minor?: number;
+  expenses?: CashExpense[];
+  notes?: string;
+  // Solo admin:
+  opening_minor?: number;
+  withdrawals_minor?: number;
+  cash_minor?: number;
+  transfer_minor?: number;
+  expected_minor?: number;
+  history?: CashAttempt[];
+}
+
+export interface CashClosePayload {
+  day: string;
+  counted_minor: number;
+  expenses: CashExpense[];
+  notes: string;
+}
+
+export interface CashApprovePayload {
+  day: string;
+  attempt_id: number;
+  expected_minor: number;
+  reason: string;
+}
