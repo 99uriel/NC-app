@@ -6,10 +6,11 @@ import { useAuth } from '../../src/auth/AuthProvider';
 import { OrderCard } from '../../src/components/OrderCard';
 import { Chip, Empty, ErrorBox, Loading, Screen, ScreenHeader } from '../../src/components/ui';
 import { useDebounced, useLoad } from '../../src/hooks/useLoad';
+import { listOrders } from '../../src/sync/cache';
 import { DELIVERY_FILTERS, STATE_FILTERS, validFilter } from '../../src/orders/filters';
 
 export default function PedidosScreen() {
-  const { request } = useAuth();
+  const { read } = useAuth();
   const params = useLocalSearchParams<{ state?: string; t?: string }>();
   const [filter, setFilter] = useState(validFilter(params.state));
   const [text, setText] = useState('');
@@ -26,7 +27,10 @@ export default function PedidosScreen() {
   }
 
   const { data, error, loading, refreshing, reload, retry } = useLoad(
-    () => request((c) => c.orders({ q: query, state: filter === 'all' ? undefined : filter, page })),
+    () => {
+      const q = { q: query, state: filter === 'all' ? undefined : filter, page };
+      return read((c) => c.orders(q), (db, ctx) => listOrders(db, q, ctx));
+    },
     `${query}|${filter}|${page}`,
   );
 

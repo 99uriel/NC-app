@@ -78,7 +78,13 @@ function setup(api: Partial<NcClient>, permissions: string[] = ['orders.read', '
     day: '2026-12-09',
     timezone: 'America/Monterrey',
     request: (call: (c: NcClient) => Promise<unknown>) => call(api as NcClient),
+    read: (call: (c: NcClient) => Promise<unknown>) => call(api as NcClient),
     can: (permission: string) => permissions.includes(permission),
+    offline: false,
+    db: null,
+    sync: { running: false, pending: 0, needsReview: 0, lastSync: null, error: null, version: 0 },
+    syncNow: jest.fn(),
+    refreshQueue: jest.fn(),
   });
 }
 

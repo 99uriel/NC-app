@@ -5,6 +5,7 @@ import { useAuth } from '../../src/auth/AuthProvider';
 import { Card, ErrorBox, Loading, Screen, ScreenHeader, StatusBadge } from '../../src/components/ui';
 import { localDue, money, receivedDay, STATE_LABELS } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
+import { orderFromCache } from '../../src/sync/cache';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -18,9 +19,9 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 export default function PedidoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
-  const { request, timezone } = useAuth();
+  const { read, timezone } = useAuth();
   const { data: order, error, loading, refreshing, reload, retry } = useLoad(
-    () => request((c) => c.order(orderId)),
+    () => read((c) => c.order(orderId), (db, ctx) => orderFromCache(db, orderId, ctx)),
     orderId,
   );
 

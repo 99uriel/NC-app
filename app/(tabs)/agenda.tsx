@@ -6,15 +6,16 @@ import { useAuth } from '../../src/auth/AuthProvider';
 import { Card, Empty, ErrorBox, Loading, Screen, ScreenHeader, StatusBadge } from '../../src/components/ui';
 import { addDays, longDay, monthYear, WEEKDAYS_INITIAL, weekStart } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
+import { agendaFromCache } from '../../src/sync/cache';
 
 export default function AgendaScreen() {
   const router = useRouter();
-  const { request, day: serverDay } = useAuth();
+  const { read, day: serverDay } = useAuth();
   const [selected, setSelected] = useState(serverDay ?? new Date().toISOString().slice(0, 10));
   const start = weekStart(selected);
 
   const { data, error, loading, refreshing, reload, retry } = useLoad(
-    () => request((c) => c.agenda(start, addDays(start, 7))),
+    () => read((c) => c.agenda(start, addDays(start, 7)), (db, ctx) => agendaFromCache(db, start, addDays(start, 7), ctx)),
     start,
   );
 

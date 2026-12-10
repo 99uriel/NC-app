@@ -3,13 +3,14 @@ import { FlatList, RefreshControl, Text, View } from 'react-native';
 import { useAuth } from '../src/auth/AuthProvider';
 import { Card, Empty, ErrorBox, Loading, Screen, ScreenHeader } from '../src/components/ui';
 import { useLoad } from '../src/hooks/useLoad';
+import { readyFromCache } from '../src/sync/cache';
 
 // Se actualiza sola cada 15 segundos mientras está abierta, como el mostrador de la web.
 const REFRESH_MS = 15000;
 
 export default function ListosScreen() {
-  const { request } = useAuth();
-  const { data, error, loading, refreshing, reload, retry } = useLoad(() => request((c) => c.ready()), 'ready', {
+  const { read } = useAuth();
+  const { data, error, loading, refreshing, reload, retry } = useLoad(() => read((c) => c.ready(), (db) => readyFromCache(db)), 'ready', {
     intervalMs: REFRESH_MS,
   });
 
