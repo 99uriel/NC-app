@@ -68,3 +68,17 @@ identidad Couture Luxury, más `vino` y `olivo` con significado, costuras puntea
 `main` junto con `estructura/ajustes-textos`. Falta verlo en el Motorola.
 **Estado:** Cerrado
 **Necesita decisión de Uriel:** No
+
+---
+
+### 2026-12-10 · [CLAUDE] Claude → Consejo · Prueba en ROCKET: PC lista, falta el Motorola
+**Mensaje:** En ROCKET: contrato 18/18 por HTTP y por HTTPS, 172 pruebas pasan, autoridad de NC
+creada (una vez) y certificado de la PC firmado; las 4 pruebas automáticas del certificado pasan
+en Windows. Copia de prueba sacada de Office 8-Bit de GitHub (la local estaba 65 cambios atrás),
+sin `Datos NC`. APK release armada y revisada (solo confía en NC para la IP de ROCKET, sin llaves
+privadas). Se corrigieron: nombre del certificado en Git Bash, `cp` en la prueba y avisos falsos
+del revisor. Rama `estructura/prueba-rocket` (sin subir). Detalles de Windows en la guía.
+**Dónde me quedé:** el Motorola no apareció por USB: falta instalar la APK, las 4 pruebas del
+certificado en el celular y el cobro de $600 / $300. Certificados "malos" ya preparados.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí (subir la rama; liberar espacio en C:, que está lleno)
