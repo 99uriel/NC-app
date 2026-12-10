@@ -37,7 +37,15 @@ npx tsc --noEmit
 npx jest
 ```
 
-`npx jest` debe terminar con algo como `172 passed` (16 se saltan; es normal).
+`npx jest` debe terminar con algo como `172 passed` (18 se saltan; es normal).
+
+Después revisa la PC de un jalón (solo lee, no instala nada):
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\revisar-pc.ps1
+```
+
+Te dice en verde lo que está listo y en rojo lo que falta y cómo resolverlo.
 
 ## 2. Copia de prueba de Office 8-Bit (la base real no se toca)
 
