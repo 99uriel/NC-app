@@ -1,4 +1,4 @@
-import { buildPayload, checkDue, cleanPhone, DraftError, draftTotal, emptyDraft, looksDuplicate, makeRequestKey, orderLabel, paidAmount } from '../src/orders/draft';
+import { buildPayload, checkDue, cleanPhone, DraftError, draftTotal, emptyDraft, halfAdvance, looksDuplicate, makeRequestKey, orderLabel, paidAmount } from '../src/orders/draft';
 import type { OrderDraft } from '../src/orders/draft';
 import { cents, dayInZone, zonedParts } from '../src/format';
 import { normalizeName } from '../src/sync/cache';
@@ -144,5 +144,18 @@ describe('clientas', () => {
     expect(looksDuplicate({ ...base, clientName: 'Otra', clientPhone: '81 0000 0002' }, known, normalizeName)).toBe(true); // mismo celular
     expect(looksDuplicate({ ...base, clientName: 'Otra' }, known, normalizeName)).toBe(false);
     expect(looksDuplicate({ ...base, clientId: 5 }, known, normalizeName)).toBe(false);
+  });
+});
+
+describe('ayuda 50 %', () => {
+  const lines = (price: string, quantity = '1') => ({ ...emptyDraft('2026-12-09'), lines: [{ description: 'Bastilla', quantity, price }] });
+  it('da la mitad del total en pesos', () => {
+    expect(halfAdvance(lines('300'))).toBe('150');
+    expect(halfAdvance(lines('451'))).toBe('225.50');
+    expect(halfAdvance(lines('100.05'))).toBe('50.03'); // se redondea al centavo
+    expect(halfAdvance(lines('250', '3'))).toBe('375');
+  });
+  it('sin total no sugiere nada útil', () => {
+    expect(halfAdvance(lines(''))).toBe('0');
   });
 });

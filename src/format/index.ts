@@ -145,3 +145,12 @@ export function cents(value: string): number | null {
   const amount = Number(whole) * 100 + Number(decimal.padEnd(2, '0'));
   return Number.isSafeInteger(amount) ? amount : null;
 }
+
+// Hora de la última sincronización: "hoy 10:32" o "09/12 10:32", en la zona del taller.
+export function syncCaption(iso: string | null, now: Date, timezone: string | null): string {
+  if (!iso || Number.isNaN(Date.parse(iso))) return 'nunca';
+  const at = zonedParts(new Date(iso), timezone);
+  const hm = `${String(Math.floor(at.minutes / 60)).padStart(2, '0')}:${String(at.minutes % 60).padStart(2, '0')}`;
+  if (at.day === zonedParts(now, timezone).day) return `hoy ${hm}`;
+  return `${at.day.slice(8, 10)}/${at.day.slice(5, 7)} ${hm}`;
+}

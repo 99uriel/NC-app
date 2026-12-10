@@ -266,6 +266,10 @@ export async function orderFromCache(db: Db, id: number, ctx: CacheContext): Pro
   return { ...detail, late: isLate(detail.state, detail.due_at, ctx.now) };
 }
 
+// Nombre normalizado y celular de las clientas conocidas, para el aviso de duplicado.
+export const knownClients = (db: Db) =>
+  db.all<{ name_normalized: string; phone: string | null }>('SELECT name_normalized, phone FROM cache_clients');
+
 interface ClientRow {
   id: number;
   name: string;

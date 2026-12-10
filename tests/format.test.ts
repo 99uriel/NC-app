@@ -1,4 +1,4 @@
-import { addDays, dueCaption, localDue, longDay, money, monthYear, stageLabel, weekStart } from '../src/format';
+import { addDays, dueCaption, localDue, longDay, money, monthYear, stageLabel, syncCaption, weekStart } from '../src/format';
 import { validFilter } from '../src/orders/filters';
 
 describe('money (centavos MXN)', () => {
@@ -50,5 +50,19 @@ describe('filtros', () => {
     expect(validFilter('inventado')).toBe('all');
     expect(validFilter(undefined)).toBe('all');
     expect(validFilter(['late'])).toBe('all');
+  });
+});
+
+describe('última sincronización', () => {
+  const now = new Date('2026-12-09T22:00:00Z'); // 16:00 en Monterrey
+  it('dice hoy con la hora del taller', () => {
+    expect(syncCaption('2026-12-09T16:32:00Z', now, 'America/Monterrey')).toBe('hoy 10:32');
+  });
+  it('otro día lleva la fecha', () => {
+    expect(syncCaption('2026-12-08T23:05:00Z', now, 'America/Monterrey')).toBe('08/12 17:05');
+  });
+  it('sin sincronizar dice nunca', () => {
+    expect(syncCaption(null, now, 'America/Monterrey')).toBe('nunca');
+    expect(syncCaption('basura', now, 'America/Monterrey')).toBe('nunca');
   });
 });

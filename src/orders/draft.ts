@@ -69,6 +69,12 @@ export function draftTotal(draft: OrderDraft): number {
   );
 }
 
+// Ayuda "50 %": la mitad del total, en pesos como se escribe ("225" o "225.50").
+export function halfAdvance(draft: OrderDraft): string {
+  const half = Math.round(draftTotal(draft) / 2);
+  return half % 100 === 0 ? String(half / 100) : `${Math.floor(half / 100)}.${String(half % 100).padStart(2, '0')}`;
+}
+
 export function paidAmount(draft: OrderDraft): number {
   if (draft.kind === 'complete') return draftTotal(draft);
   if (draft.kind === 'advance') return cents(draft.advance) ?? 0;

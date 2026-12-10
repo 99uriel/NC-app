@@ -8,6 +8,7 @@ import { readLastSync } from '../src/db/meta';
 import type { Db } from '../src/db/types';
 import * as cache from '../src/sync/cache';
 import { claimCache, syncAll } from '../src/sync/engine';
+import { withFallback } from '../src/sync/fallback';
 import type { SyncApi } from '../src/sync/engine';
 import * as outbox from '../src/sync/outbox';
 import { createTestDb } from './helpers/testDb';
@@ -418,5 +419,38 @@ describe('sincronización', () => {
     await outbox.enqueueOrder(db, USER, payload('nc-clave-sync-000013'), 'p13', NOW.toISOString());
     expect(await run(db, api, { pull: false })).toMatchObject({ sent: 1, pulled: false });
     expect(api.config).not.toHaveBeenCalled();
+  });
+});
+
+describe('lectura con respaldo', () => {
+  it('usa la PC si responde', async () => {
+    const offline = jest.fn(async () => 'copia');
+    await expect(withFallback(async () => 'pc', offline)).resolves.toEqual({ data: 'pc', fromCache: false });
+    expect(offline).not.toHaveBeenCalled();
+  });
+
+  it('sin conexión usa la copia local', async () => {
+    const down = async () => { throw new ApiError('network', null, 'sin red'); };
+    await expect(withFallback(down, async () => 'copia')).resolves.toEqual({ data: 'copia', fromCache: true });
+    const slow = async () => { throw new ApiError('timeout', null, 'lento'); };
+    await expect(withFallback(slow, async () => 'copia')).resolves.toEqual({ data: 'copia', fromCache: true });
+  });
+
+  it('sin copia de eso, muestra el error de conexión', async () => {
+    const down = async () => { throw new ApiError('network', null, 'sin red'); };
+    await expect(withFallback(down, async () => null)).rejects.toMatchObject({ kind: 'network' });
+  });
+
+  it('otros errores (permiso, sesión) no se tapan con la copia', async () => {
+    const forbidden = async () => { throw new ApiError('forbidden', 403, 'no'); };
+    const offline = jest.fn(async () => 'copia');
+    await expect(withFallback(forbidden, offline)).rejects.toMatchObject({ kind: 'forbidden' });
+    expect(offline).not.toHaveBeenCalled();
+  });
+
+  it('las clientas conocidas sirven para el aviso de duplicado', async () => {
+    const db = await createTestDb();
+    await cache.saveClients(db, [{ id: 5, name: 'María López', phone: '8100000001' }], NOW.toISOString());
+    expect(await cache.knownClients(db)).toEqual([{ name_normalized: 'maria lopez', phone: '8100000001' }]);
   });
 });
