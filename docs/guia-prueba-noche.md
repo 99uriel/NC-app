@@ -190,6 +190,10 @@ que indica `docs/certificado-nc.md` y, al terminar, **regresa** al certificado c
 | Problema | Qué hacer |
 |---|---|
 | `adb devices` no muestra el celular | Revisa el cable (que sea de datos), acepta el aviso en el celular |
-| La compilación falla por la ruta de la carpeta | Copia NC-app a una ruta corta sin espacios (ej. `D:\nc`) y repite el paso 6 ahí |
+| La compilación falla por la ruta de la carpeta (`Filename longer than 260 characters`) | `subst` **no** sirve (Expo regresa a la ruta real). Crea una vista corta del mismo repo: `git worktree add --detach D:\nc HEAD`, luego en `D:\nc`: `npm ci` y repite el paso 6 ahí |
+| `Espacio en disco insuficiente` y C: está lleno | Antes del paso 6: `$env:GRADLE_USER_HOME="D:\NC-gradle"; $env:TEMP="D:\NC-gradle\tmp"; $env:TMP=$env:TEMP` (crea la carpeta antes) |
+| Java o Android Studio no están en `C:\Program Files` | En el paso 6 usa tu carpeta: `$env:JAVA_HOME` debe tener `bin\java.exe` (Java 17 o más nuevo) |
+| Tu Office 8-Bit local está atrasado respecto a GitHub | Para la copia de prueba usa la versión de GitHub: en la carpeta de Office 8-Bit, `git fetch` y `git archive origin/main` (no toca tu carpeta ni `Datos NC`) |
+| `curl` en Windows dice `revocation status is unknown` | Normal con una autoridad local: agrega `--ssl-no-revoke` |
 | El celular "No se pudo conectar con la PC" con el certificado correcto | Mismo wifi; IP correcta; firewall con "Redes privadas" permitido; el servidor sigue abierto |
 | `prebuild` dice que falta `NC_CA_CERT` o `NC_SERVER_HOST` | Vuelve a escribir las dos líneas `$env:` en la **misma** ventana |
