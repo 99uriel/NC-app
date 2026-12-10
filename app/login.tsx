@@ -14,7 +14,7 @@ import { errorText, useAuth } from '../src/auth/AuthProvider';
 import { colors } from '../src/theme/colors';
 
 export default function LoginScreen() {
-  const { status, serverUrl, startupError, login } = useAuth();
+  const { status, serverUrl, startupError, lastUserName, login, loginOffline } = useAuth();
   const [address, setAddress] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -100,6 +100,13 @@ export default function LoginScreen() {
               <Text className="text-base font-semibold text-marfil">Entrar</Text>
             )}
           </Pressable>
+
+          {lastUserName ? (
+            <Pressable onPress={loginOffline} className="mt-3 items-center rounded-lg border border-cafe py-3">
+              <Text className="text-base font-semibold text-cafe">Seguir sin conexión como {lastUserName}</Text>
+              <Text className="text-xs text-cafe/60">Solo la copia del celular. Se envía al volver al Wi-Fi.</Text>
+            </Pressable>
+          ) : null}
 
           <Text className="mt-6 text-center text-xs text-cafe/60">
             La primera cuenta se crea en la PC. La contraseña no se guarda en el celular.

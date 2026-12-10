@@ -1,0 +1,90 @@
+import { Alert, FlatList, Pressable, Text, View } from 'react-native';
+
+import { useAuth } from '../src/auth/AuthProvider';
+import { SyncStatus } from '../src/components/SyncStatus';
+import { Card, Empty, ErrorBox, Loading, Screen, ScreenHeader } from '../src/components/ui';
+import { useLoad } from '../src/hooks/useLoad';
+import { discardItem, listOutbox, retryItem } from '../src/sync/outbox';
+import type { OutboxItem } from '../src/sync/outbox';
+
+const STATUS: Record<OutboxItem['status'], string> = {
+  pending: 'Por enviar',
+  sent: 'Enviado',
+  conflict: 'Conflicto: la PC no lo aceptó así',
+  rejected: 'Rechazado por la PC',
+};
+
+export default function PendientesScreen() {
+  const { db, user, sync, syncNow, refreshQueue } = useAuth();
+  const { data, error, loading, retry } = useLoad(
+    async () => (db && user ? listOutbox(db, user.id) : []),
+    sync.version,
+  );
+
+  const retryOne = async (item: OutboxItem) => {
+    if (!db) return;
+    await retryItem(db, item.id, new Date().toISOString());
+    await refreshQueue();
+    void syncNow(false);
+  };
+
+  const discardOne = (item: OutboxItem) => {
+    Alert.alert('Descartar pedido', `Se borra del celular "${item.label}". No se envía a la PC.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Descartar',
+        style: 'destructive',
+        onPress: async () => {
+          if (!db) return;
+          await discardItem(db, item.id);
+          await refreshQueue();
+        },
+      },
+    ]);
+  };
+
+  return (
+    <Screen bottom>
+      <ScreenHeader title="Pendientes por enviar" back />
+      <View className="px-5 pb-3">
+        <SyncStatus link={false} />
+      </View>
+      {error && !data ? (
+        <ErrorBox message={error} onRetry={retry} />
+      ) : loading || !data ? (
+        <Loading />
+      ) : (
+        <FlatList
+          data={data}
+          keyExtractor={(item) => String(item.id)}
+          contentContainerClassName="px-5 pb-10"
+          ItemSeparatorComponent={() => <View className="h-3" />}
+          ListEmptyComponent={<Empty text="No hay pedidos capturados en el celular." />}
+          renderItem={({ item }) => {
+            const review = item.status === 'conflict' || item.status === 'rejected';
+            return (
+              <Card>
+                <Text className="text-base font-semibold text-cafe">{item.label}</Text>
+                <Text className={`mt-0.5 text-sm ${review ? 'text-red-800' : 'text-cafe/80'}`}>
+                  {STATUS[item.status]}
+                  {item.folio ? ` · ${item.folio}` : ''}
+                </Text>
+                {item.error ? <Text className="mt-0.5 text-xs text-cafe/70">{item.error}</Text> : null}
+                {review ? (
+                  <View className="mt-2 flex-row gap-3">
+                    <Pressable onPress={() => void retryOne(item)} className="rounded-lg border border-cafe px-3 py-1.5">
+                      <Text className="text-sm font-semibold text-cafe">Reintentar</Text>
+                    </Pressable>
+                    <Pressable onPress={() => discardOne(item)} className="rounded-lg border border-red-800 px-3 py-1.5">
+                      <Text className="text-sm font-semibold text-red-800">Descartar</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </Card>
+            );
+          }}
+        />
+      )}
+    </Screen>
+  );
+}

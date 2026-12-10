@@ -1,10 +1,13 @@
 import { useRouter } from 'expo-router';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { useAuth } from '../../src/auth/AuthProvider';
+import { SyncStatus } from '../../src/components/SyncStatus';
 import { Card, ErrorBox, Screen } from '../../src/components/ui';
 import { longDay } from '../../src/format';
+import { homeFromCache } from '../../src/sync/cache';
 import { useLoad } from '../../src/hooks/useLoad';
+import { canRegisterSale } from '../../src/orders/draft';
 import { nextNavigationToken } from '../../src/orders/filters';
 
 function Count({ value }: { value: number | undefined }) {
@@ -13,8 +16,11 @@ function Count({ value }: { value: number | undefined }) {
 
 export default function InicioScreen() {
   const router = useRouter();
-  const { user, day, can, request } = useAuth();
-  const { data, error, refreshing, reload, retry } = useLoad(() => request((c) => c.home()), 'home');
+  const { user, day, timezone, can, read } = useAuth();
+  const { data, error, refreshing, reload, retry } = useLoad(
+    () => read((c) => c.home(), (db, ctx) => homeFromCache(db, ctx, timezone ?? 'America/Monterrey')),
+    'home',
+  );
 
   const metrics = data?.metrics;
   const canOrders = can('orders.read');
@@ -30,6 +36,16 @@ export default function InicioScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}>
         <Text className="text-2xl font-semibold text-cafe">Hola, {user?.name ?? ''}</Text>
         <Text className="mb-5 mt-0.5 text-sm text-cafe/60">{today ? longDay(today) : ' '}</Text>
+
+        <View className="mb-3">
+          <SyncStatus />
+        </View>
+
+        {canRegisterSale(can) ? (
+          <Pressable onPress={() => router.push('/nuevo-pedido')} className="mb-3 items-center rounded-lg bg-cafe py-3">
+            <Text className="text-base font-semibold text-marfil">Nuevo pedido</Text>
+          </Pressable>
+        ) : null}
 
         {error ? <ErrorBox message={error} onRetry={retry} /> : null}
 

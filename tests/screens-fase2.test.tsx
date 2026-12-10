@@ -1,0 +1,325 @@
+// Pantallas de la Fase 2 con SQLite de verdad (node:sqlite) y una PC falsa.
+import React from 'react';
+import { Alert, Text, TextInput } from 'react-native';
+import { act, create } from 'react-test-renderer';
+import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
+
+import type { NcClient } from '../src/api/client';
+import { ApiError } from '../src/api/errors';
+import type { ConfigData, NewOrderPayload } from '../src/api/types';
+import type { Db } from '../src/db/types';
+import { emptyDraft, buildPayload } from '../src/orders/draft';
+import { saveClients } from '../src/sync/cache';
+import { enqueueOrder, listOutbox, markFailed } from '../src/sync/outbox';
+import { createTestDb } from './helpers/testDb';
+
+const mockUseAuth = jest.fn();
+const mockRouter = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), replace: jest.fn() };
+
+jest.mock('../src/auth/AuthProvider', () => ({
+  useAuth: () => mockUseAuth(),
+  errorText: () => 'No se pudo conectar con la PC.',
+}));
+jest.mock('expo-router', () => {
+  const { useEffect } = jest.requireActual('react');
+  return {
+    useRouter: () => mockRouter,
+    useLocalSearchParams: () => ({}),
+    useFocusEffect: (callback: () => void | (() => void)) => useEffect(callback, [callback]),
+  };
+});
+jest.mock('react-native-safe-area-context', () => {
+  const { View } = jest.requireActual('react-native');
+  return { SafeAreaView: View, SafeAreaProvider: View };
+});
+
+/* eslint-disable import/first */
+import NuevoPedidoScreen from '../app/nuevo-pedido';
+import PendientesScreen from '../app/pendientes';
+import { SyncStatus } from '../src/components/SyncStatus';
+/* eslint-enable import/first */
+
+const SALE = ['orders.create', 'orders.schedule', 'prices.authorize'];
+// Lunes futuro: la fecha de entrega nunca queda en el pasado al correr la prueba.
+const DAY = '2030-01-07';
+const CONFIG: ConfigData = {
+  locations: [{ id: 7, code: 'DEMO-01', label: 'Mesa de práctica', kind: 'pending', active: 1 }],
+  catalog: [
+    { id: 3, name: 'Bastilla', active: 1 },
+    { id: 4, name: 'Servicio retirado', active: 0 },
+  ],
+  workers: [],
+};
+
+let db: Db;
+
+function setup(over: Record<string, unknown> = {}, permissions: string[] = SALE, api: Partial<NcClient> = {}) {
+  const full: Partial<NcClient> = { config: async () => CONFIG, searchClients: async () => [], ...api };
+  const state = {
+    user: { id: 1, name: 'Usuario Demo', permissions: {} },
+    day: DAY,
+    timezone: 'America/Monterrey',
+    db,
+    offline: false,
+    read: (call: (c: NcClient) => Promise<unknown>) => call(full as NcClient),
+    can: (permission: string) => permissions.includes(permission),
+    sync: { running: false, pending: 0, needsReview: 0, lastSync: null, error: null, version: 0 },
+    syncNow: jest.fn(),
+    refreshQueue: jest.fn(async () => {}),
+    ...over,
+  };
+  mockUseAuth.mockReturnValue(state);
+  return state;
+}
+
+const mounted: ReactTestRenderer[] = [];
+async function render(element: React.ReactElement): Promise<ReactTestRenderer> {
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(element);
+  });
+  mounted.push(tree);
+  await act(async () => {});
+  return tree;
+}
+
+const textOf = (node: ReactTestInstance) =>
+  [node.props.children].flat(Infinity).filter((c) => typeof c === 'string' || typeof c === 'number').join('');
+const texts = (tree: ReactTestRenderer) => tree.root.findAllByType(Text).map(textOf).join(' | ');
+
+async function press(tree: ReactTestRenderer, label: string) {
+  let node: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === label) ?? null;
+  if (!node) throw new Error(`No se encontró el botón "${label}"`);
+  while (node && typeof node.props.onPress !== 'function') node = node.parent;
+  if (!node) throw new Error(`"${label}" no se puede presionar`);
+  const target = node;
+  await act(async () => {
+    await target.props.onPress();
+  });
+}
+
+async function type(tree: ReactTestRenderer, label: string, value: string) {
+  const input = tree.root.findAllByType(TextInput).find((n) => n.props.accessibilityLabel === label);
+  if (!input) throw new Error(`No se encontró el campo "${label}"`);
+  await act(async () => {
+    input.props.onChangeText(value);
+  });
+}
+
+const fieldValue = (tree: ReactTestRenderer, label: string) =>
+  tree.root.findAllByType(TextInput).find((n) => n.props.accessibilityLabel === label)?.props.value;
+
+jest.setTimeout(30000);
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  db = await createTestDb();
+});
+
+afterEach(() => {
+  for (const tree of mounted.splice(0)) act(() => tree.unmount());
+});
+
+async function fillValidOrder(tree: ReactTestRenderer) {
+  await type(tree, 'Nombre de la clienta', 'Clienta Ficticia');
+  await type(tree, 'Celular de la clienta', '81 0000 0009');
+  await press(tree, '+ Bastilla');
+  await type(tree, 'Precio 1', '300');
+  await type(tree, 'Hora de entrega', '12:00');
+}
+
+describe('Nuevo pedido', () => {
+  it('muestra el catálogo activo, las ubicaciones y el horario', async () => {
+    setup();
+    const text = texts(await render(<NuevoPedidoScreen />));
+    expect(text).toContain('+ Bastilla');
+    expect(text).not.toContain('Servicio retirado');
+    expect(text).toContain('Mesa de práctica');
+    expect(text).toContain('lunes 7 de enero');
+    expect(text).toContain('domingo cerrado');
+  });
+
+  it('la ayuda 50 % llena el anticipo con la mitad del total', async () => {
+    setup();
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    expect(texts(tree)).toContain('Total: $300.00');
+    await press(tree, '50 %');
+    expect(fieldValue(tree, 'Anticipo')).toBe('150');
+  });
+
+  it('guarda en la cola de envíos, manda a sincronizar y abre Pendientes', async () => {
+    const state = setup();
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, '50 %');
+    await press(tree, 'Mesa de práctica');
+    await press(tree, 'Guardar pedido');
+
+    const [item] = await listOutbox(db, 1);
+    expect(item.status).toBe('pending');
+    expect(item.label).toBe('Clienta Ficticia · $300.00');
+    const payload = JSON.parse(item.payload) as NewOrderPayload;
+    expect(payload.client).toEqual({ id: null, name: 'Clienta Ficticia', phone: '8100000009', confirm_new: false, measurements: '' });
+    expect(payload.items).toEqual([{ description: 'Bastilla', quantity: 1, unit_minor: 30000, catalog_id: 3 }]);
+    expect(payload.payment).toEqual({ kind: 'advance', method: 'cash', amount_minor: 15000 });
+    expect(payload.due_local).toBe('2030-01-07T12:00');
+    expect(payload.location_id).toBe(7);
+    expect(state.refreshQueue).toHaveBeenCalled();
+    expect(state.syncNow).toHaveBeenCalledWith(false);
+    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
+  });
+
+  it('no guarda si faltan datos y dice qué falta', async () => {
+    setup();
+    const tree = await render(<NuevoPedidoScreen />);
+    await press(tree, 'Guardar pedido');
+    expect(texts(tree)).toContain('Escribe el nombre de la clienta');
+    expect(await listOutbox(db, 1)).toHaveLength(0);
+  });
+
+  it('fuera de horario pide el motivo', async () => {
+    setup();
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, '50 %');
+    await type(tree, 'Hora de entrega', '20:00');
+    await press(tree, 'Guardar pedido');
+    expect(texts(tree)).toContain('fuera del horario');
+    await type(tree, 'Motivo de horario especial', 'Evento de la clienta');
+    await press(tree, 'Guardar pedido');
+    const [item] = await listOutbox(db, 1);
+    expect((JSON.parse(item.payload) as NewOrderPayload).schedule_reason).toBe('Evento de la clienta');
+  });
+
+  it('avisa de clienta duplicada y solo guarda si se confirma que es otra', async () => {
+    await saveClients(db, [{ id: 5, name: 'Clienta Ficticia', phone: '8100000001' }], new Date().toISOString());
+    setup();
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, '50 %');
+    expect(texts(tree)).toContain('ya está registrada');
+    await press(tree, 'Guardar pedido');
+    expect(texts(tree)).toContain('Es otra clienta');
+    expect(await listOutbox(db, 1)).toHaveLength(0);
+
+    await press(tree, 'Es otra clienta');
+    await press(tree, 'Guardar pedido');
+    const [item] = await listOutbox(db, 1);
+    expect((JSON.parse(item.payload) as NewOrderPayload).client.confirm_new).toBe(true);
+  });
+
+  it('elegir una clienta de la búsqueda usa su registro', async () => {
+    setup({}, SALE, { searchClients: async () => [{ id: 9, name: 'Clienta Registrada', phone: '8100000002' }] });
+    const tree = await render(<NuevoPedidoScreen />);
+    await type(tree, 'Nombre de la clienta', 'Clienta Reg');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400)); // espera la búsqueda
+    });
+    await press(tree, 'Clienta Registrada · 8100000002');
+    await press(tree, '+ Bastilla');
+    await type(tree, 'Precio 1', '300');
+    await type(tree, 'Hora de entrega', '12:00');
+    await press(tree, 'Pago completo');
+    await press(tree, 'Guardar pedido');
+    const payload = JSON.parse((await listOutbox(db, 1))[0].payload) as NewOrderPayload;
+    expect(payload.client).toEqual({ id: 9, name: 'Clienta Registrada', phone: '8100000002', confirm_new: false });
+    expect(payload.payment).toEqual({ kind: 'complete', method: 'cash', amount_minor: 30000 });
+  });
+
+  it('sin permiso de venta no muestra el formulario', async () => {
+    setup({}, ['orders.read']);
+    const text = texts(await render(<NuevoPedidoScreen />));
+    expect(text).toContain('no tiene permiso para registrar pedidos');
+    expect(text).not.toContain('Guardar pedido');
+  });
+});
+
+async function queue(label: string, key: string) {
+  const draft = {
+    ...emptyDraft(DAY),
+    clientName: label,
+    clientPhone: '8100000003',
+    lines: [{ description: 'Bastilla', quantity: '1', price: '100' }],
+    advance: '50',
+    dueTime: '12:00',
+  };
+  const payload = buildPayload(draft, { catalog: [], now: new Date(), timezone: 'America/Monterrey', requestKey: key });
+  return enqueueOrder(db, 1, payload, label, new Date().toISOString());
+}
+
+describe('Pendientes por enviar', () => {
+  it('lista la cola con su estado y ofrece reintentar lo rechazado', async () => {
+    await queue('Clienta Uno', 'nc-prueba-uno-0001');
+    const bad = await queue('Clienta Dos', 'nc-prueba-dos-0002');
+    await markFailed(db, bad, 'rejected', 'Datos inválidos', new Date().toISOString());
+    const state = setup();
+    const tree = await render(<PendientesScreen />);
+    const text = texts(tree);
+    expect(text).toContain('Clienta Uno');
+    expect(text).toContain('Por enviar');
+    expect(text).toContain('Rechazado por la PC');
+    expect(text).toContain('Datos inválidos');
+
+    await press(tree, 'Reintentar');
+    const items = await listOutbox(db, 1);
+    expect(items.find((i) => i.id === bad)?.status).toBe('pending');
+    expect(state.refreshQueue).toHaveBeenCalled();
+    expect(state.syncNow).toHaveBeenCalledWith(false);
+  });
+
+  it('descartar pide confirmación y borra solo ese pedido', async () => {
+    await queue('Clienta Uno', 'nc-prueba-uno-0001');
+    const bad = await queue('Clienta Dos', 'nc-prueba-dos-0002');
+    await markFailed(db, bad, 'conflict', 'Clienta duplicada', new Date().toISOString());
+    setup();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const tree = await render(<PendientesScreen />);
+    expect(texts(tree)).toContain('Conflicto');
+    await press(tree, 'Descartar');
+    expect(await listOutbox(db, 1)).toHaveLength(2); // todavía no: falta confirmar
+    const buttons = alert.mock.calls[0][2] ?? [];
+    await act(async () => {
+      await buttons.find((b) => b.style === 'destructive')?.onPress?.();
+    });
+    const left = await listOutbox(db, 1);
+    expect(left.map((i) => i.label)).toEqual(['Clienta Uno']);
+  });
+
+  it('sin nada capturado lo dice', async () => {
+    setup();
+    expect(texts(await render(<PendientesScreen />))).toContain('No hay pedidos capturados');
+  });
+});
+
+describe('Indicador de sincronización', () => {
+  it('muestra sin conexión, lo pendiente y la última sincronización', async () => {
+    const state = setup({
+      offline: true,
+      sync: { running: false, pending: 2, needsReview: 1, lastSync: null, error: null, version: 0 },
+    });
+    const tree = await render(<SyncStatus />);
+    const text = texts(tree);
+    expect(text).toContain('Sin conexión · 2 por enviar · 1 por revisar');
+    expect(text).toContain('Última sincronización: nunca');
+    await press(tree, 'Sincronizar ahora');
+    expect(state.syncNow).toHaveBeenCalled();
+  });
+
+  it('mientras sincroniza lo dice', async () => {
+    setup({ sync: { running: true, pending: 0, needsReview: 0, lastSync: null, error: null, version: 0 } });
+    const text = texts(await render(<SyncStatus />));
+    expect(text).toContain('En línea');
+    expect(text).toContain('Sincronizando…');
+  });
+
+  it('una lectura sin conexión no rompe la pantalla de pedido nuevo', async () => {
+    setup({}, SALE, {
+      config: async () => {
+        throw new ApiError('network', null, 'sin red');
+      },
+    });
+    const text = texts(await render(<NuevoPedidoScreen />));
+    expect(text).toContain('Guardar pedido');
+  });
+});
