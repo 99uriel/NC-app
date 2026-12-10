@@ -13,11 +13,12 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.cafe,
         tabBarInactiveTintColor: `${colors.cafe}99`,
-        tabBarStyle: { backgroundColor: colors.crema, borderTopColor: colors.dorado },
+        tabBarStyle: { backgroundColor: colors.marfil, borderTopColor: colors.dorado },
+        tabBarActiveBackgroundColor: colors.crema,
         tabBarIcon: () => null,
         tabBarLabelPosition: 'beside-icon',
         tabBarIconStyle: { display: 'none' },
-        tabBarLabelStyle: { fontSize: 12 },
+        tabBarLabelStyle: { fontSize: 13, fontWeight: '600' },
       }}>
       <Tabs.Screen name="index" options={{ title: 'Inicio' }} />
       <Tabs.Screen name="pedidos" options={{ title: 'Pedidos', href: hidden('orders.read') }} />

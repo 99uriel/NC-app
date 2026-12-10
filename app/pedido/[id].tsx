@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { useAuth } from '../../src/auth/AuthProvider';
-import { Card, ErrorBox, Loading, Screen, ScreenHeader, StatusBadge } from '../../src/components/ui';
+import { Card, ErrorBox, Loading, Screen, ScreenHeader, Seam, StatusBadge } from '../../src/components/ui';
 import { localDue, money, receivedDay, STATE_LABELS } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
 import { orderFromCache } from '../../src/sync/cache';
@@ -128,10 +128,14 @@ export default function PedidoScreen() {
             <Card>
               <Row label="Total">{money(order.total_minor ?? 0)}</Row>
               <Row label="Pagado">{money(order.paid_minor ?? 0)}</Row>
-              <View className="my-1 border-t border-dorado/50" />
+              <View className="my-2">
+                <Seam />
+              </View>
               <View className="flex-row items-baseline justify-between py-1">
                 <Text className="text-sm text-cafe/70">Saldo pendiente</Text>
-                <Text className="text-lg font-semibold text-cafe">{money(order.balance_minor ?? 0)}</Text>
+                <Text className={`text-2xl font-semibold ${(order.balance_minor ?? 0) > 0 ? 'text-vino' : 'text-olivo'}`}>
+                  {money(order.balance_minor ?? 0)}
+                </Text>
               </View>
               {can('payments.create') && order.state !== 'cancelled' && (order.balance_minor ?? 0) > 0 ? (
                 <Pressable onPress={() => router.push(`/cobro/${order.id}`)} className="mt-2 items-center rounded-lg bg-cafe py-2.5">

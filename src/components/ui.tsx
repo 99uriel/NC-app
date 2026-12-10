@@ -40,6 +40,26 @@ export function Card({ children, onPress }: { children: ReactNode; onPress?: () 
   );
 }
 
+// Separador como una costura: línea punteada dorada. Android solo puntea bordes completos,
+// por eso es una vista de alto 0 con borde en los cuatro lados.
+export function Seam() {
+  return <View style={{ height: 0, borderWidth: 0.75, borderStyle: 'dashed', borderColor: colors.dorado, borderRadius: 1 }} />;
+}
+
+// Renglón de menú: texto a la izquierda, dato a la derecha, sin caja.
+export function MenuRow({ title, detail, value, onPress }: { title: string; detail?: string; value?: ReactNode; onPress?: () => void }) {
+  return (
+    <Pressable onPress={onPress} disabled={!onPress} className="flex-row items-center py-3.5 active:opacity-60">
+      <View className="flex-1 pr-3">
+        <Text className="text-base font-semibold text-cafe">{title}</Text>
+        {detail ? <Text className="mt-0.5 text-sm text-cafe/60">{detail}</Text> : null}
+      </View>
+      {value !== undefined ? <Text className="text-2xl font-semibold text-cafe">{value}</Text> : null}
+      {onPress ? <Text className="ml-3 text-xl text-dorado">›</Text> : null}
+    </Pressable>
+  );
+}
+
 export function Loading() {
   return (
     <View className="flex-1 items-center justify-center p-6">

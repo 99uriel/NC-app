@@ -55,8 +55,8 @@ export default function AgendaScreen() {
       </View>
 
       <View className="mt-4 flex-row items-baseline justify-between px-5">
-        <Text className="text-base font-semibold capitalize text-cafe">{longDay(selected)}</Text>
-        <Text className="text-xs text-cafe/60">{data ? `${ofDay.length} entregas` : ''}</Text>
+        <Text className="text-base font-semibold text-cafe">{longDay(selected).replace(/^./, (c) => c.toUpperCase())}</Text>
+        <Text className="text-xs text-cafe/60">{data ? `${ofDay.length} ${ofDay.length === 1 ? 'entrega' : 'entregas'}` : ''}</Text>
       </View>
 
       {error && !data ? (

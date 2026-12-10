@@ -213,8 +213,8 @@ describe('pantallas de la Fase 1', () => {
     const text = texts(await render(<AgendaScreen />));
     expect(agenda).toHaveBeenCalledWith('2026-12-07', '2026-12-14');
     expect(text).toContain('diciembre 2026');
-    expect(text).toContain('miércoles 9 de diciembre');
-    expect(text).toContain('1 entregas');
+    expect(text).toContain('Miércoles 9 de diciembre');
+    expect(text).toContain('1 entrega');
     expect(text).toContain('Clienta de hoy');
     expect(text).not.toContain('Clienta del viernes');
     expect(text).toContain('09:30');

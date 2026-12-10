@@ -9,6 +9,8 @@ module.exports = {
         crema: '#EAE0CE',
         cafe: '#392B24',
         dorado: '#C5AC81',
+        vino: '#7A2E2A',
+        olivo: '#4F6B45',
       },
     },
   },

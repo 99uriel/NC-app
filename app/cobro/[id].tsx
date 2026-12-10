@@ -20,11 +20,11 @@ const METHODS: readonly (readonly [PaymentMethod, string])[] = [
 const METHOD_LABEL: Record<PaymentMethod, string> = { cash: 'Efectivo', transfer: 'Transferencia' };
 const KIND_LABEL: Record<string, string> = { complete: 'Pago completo', advance: 'Anticipo', partial: 'Abono', settlement: 'Liquidación' };
 
-function Row({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+function Row({ label, value, tone }: { label: string; value: string; tone?: 'vino' | 'olivo' }) {
   return (
     <View className="flex-row items-baseline justify-between py-1">
       <Text className="text-sm text-cafe/70">{label}</Text>
-      <Text className={strong ? 'text-lg font-semibold text-cafe' : 'text-sm text-cafe'}>{value}</Text>
+      <Text className={tone === 'vino' ? 'text-2xl font-semibold text-vino' : tone === 'olivo' ? 'text-2xl font-semibold text-olivo' : 'text-sm text-cafe'}>{value}</Text>
     </View>
   );
 }
@@ -147,7 +147,7 @@ export default function CobroScreen() {
           <Row label="Total" value={money(order.total_minor ?? 0)} />
           <Row label="Pagado" value={money(order.paid_minor ?? 0)} />
           <View className="my-1 border-t border-dorado/50" />
-          <Row label="Saldo pendiente" value={money(balance)} strong />
+          <Row label="Saldo pendiente" value={money(balance)} tone={balance > 0 ? 'vino' : 'olivo'} />
         </Card>
 
         {pending ? (

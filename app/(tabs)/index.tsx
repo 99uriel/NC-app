@@ -3,16 +3,12 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 
 import { useAuth } from '../../src/auth/AuthProvider';
 import { SyncStatus } from '../../src/components/SyncStatus';
-import { Card, ErrorBox, Screen } from '../../src/components/ui';
+import { Card, ErrorBox, MenuRow, Screen, Seam } from '../../src/components/ui';
 import { longDay } from '../../src/format';
 import { homeFromCache } from '../../src/sync/cache';
 import { useLoad } from '../../src/hooks/useLoad';
 import { canRegisterSale } from '../../src/orders/draft';
 import { nextNavigationToken } from '../../src/orders/filters';
-
-function Count({ value }: { value: number | undefined }) {
-  return <Text className="text-3xl font-semibold text-cafe">{value ?? '—'}</Text>;
-}
 
 export default function InicioScreen() {
   const router = useRouter();
@@ -37,69 +33,67 @@ export default function InicioScreen() {
         <Text className="text-2xl font-semibold text-cafe">Hola, {user?.name ?? ''}</Text>
         <Text className="mb-5 mt-0.5 text-sm text-cafe/60">{today ? longDay(today) : ' '}</Text>
 
-        <View className="mb-3">
-          <SyncStatus />
-        </View>
-
-        {canRegisterSale(can) ? (
-          <Pressable onPress={() => router.push('/nuevo-pedido')} className="mb-3 items-center rounded-lg bg-cafe py-3">
-            <Text className="text-base font-semibold text-marfil">Nuevo pedido</Text>
-          </Pressable>
-        ) : null}
-
         {error ? <ErrorBox message={error} onRetry={retry} /> : null}
 
         {canOrders ? (
           <>
-            <View className="flex-row gap-3">
-              {(
-                [
-                  ['today', 'Entregas de hoy'],
-                  ['tomorrow', 'Entregas de mañana'],
-                  ['overdue', 'Entregas atrasadas'],
-                ] as const
-              ).map(([key, label]) => (
-                <View key={key} className="flex-1">
-                  <Card onPress={() => goOrders(key)}>
-                    <Text
-                      className={`text-3xl font-semibold ${key === 'overdue' && (metrics?.overdue ?? 0) > 0 ? 'text-red-800' : 'text-cafe'}`}>
-                      {metrics?.[key] ?? '—'}
-                    </Text>
-                    <Text className="mt-1 text-xs text-cafe/70">{label}</Text>
-                  </Card>
-                </View>
-              ))}
-            </View>
+            {/* Lo único fuerte de la pantalla: lo que sale hoy. */}
+            <Pressable onPress={() => goOrders('today')} className="rounded-2xl bg-cafe px-5 pb-4 pt-5 active:opacity-90">
+              <Text className="text-sm text-dorado">Entregas de hoy</Text>
+              <Text className="mt-1 text-6xl font-semibold text-marfil">{metrics?.today ?? '—'}</Text>
+              <View className="mt-4 flex-row gap-3">
+                <Pressable onPress={() => goOrders('tomorrow')} className="flex-1 rounded-xl border border-dorado/50 px-3 py-2 active:opacity-70">
+                  <Text className="text-xl font-semibold text-marfil">{metrics?.tomorrow ?? '—'}</Text>
+                  <Text className="text-xs text-marfil/70">Entregas de mañana</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => goOrders('overdue')}
+                  className={`flex-1 rounded-xl px-3 py-2 active:opacity-70 ${(metrics?.overdue ?? 0) > 0 ? 'bg-vino' : 'border border-dorado/50'}`}>
+                  <Text className="text-xl font-semibold text-marfil">{metrics?.overdue ?? '—'}</Text>
+                  <Text className="text-xs text-marfil/70">Entregas atrasadas</Text>
+                </Pressable>
+              </View>
+            </Pressable>
 
-            <View className="mt-3 flex-row gap-3">
-              <View className="flex-1">
-                <Card onPress={() => goOrders('pending')}>
-                  <Count value={metrics?.pending} />
-                  <Text className="mt-1 text-xs text-cafe/70">Pedidos pendientes</Text>
-                </Card>
-              </View>
-              <View className="flex-1">
-                <Card onPress={() => router.push('/listos')}>
-                  <Count value={metrics?.ready} />
-                  <Text className="mt-1 text-xs text-cafe/70">Listos para recoger</Text>
-                </Card>
-              </View>
+            {canRegisterSale(can) ? (
+              <Pressable onPress={() => router.push('/nuevo-pedido')} className="mt-3 items-center rounded-xl bg-dorado py-3.5 active:opacity-80">
+                <Text className="text-base font-semibold text-cafe">Nuevo pedido</Text>
+              </Pressable>
+            ) : null}
+
+            <View className="mt-4">
+              <MenuRow title="Pedidos pendientes" value={metrics?.pending ?? '—'} onPress={() => goOrders('pending')} />
+              <Seam />
+              <MenuRow title="Listos para recoger" value={metrics?.ready ?? '—'} onPress={() => router.push('/listos')} />
+              {can('agenda.read') ? (
+                <>
+                  <Seam />
+                  <MenuRow title="Agenda de entregas" detail="Consultar próximos compromisos" onPress={() => router.navigate('/agenda')} />
+                </>
+              ) : null}
             </View>
           </>
         ) : (
-          <Card>
-            <Text className="text-base text-cafe/70">Tu usuario no tiene pedidos para consultar.</Text>
-          </Card>
+          <>
+            {canRegisterSale(can) ? (
+              <Pressable onPress={() => router.push('/nuevo-pedido')} className="mb-3 items-center rounded-xl bg-dorado py-3.5 active:opacity-80">
+                <Text className="text-base font-semibold text-cafe">Nuevo pedido</Text>
+              </Pressable>
+            ) : null}
+            <Card>
+              <Text className="text-base text-cafe/70">Tu usuario no tiene pedidos para consultar.</Text>
+            </Card>
+            {can('agenda.read') ? (
+              <View className="mt-3">
+                <MenuRow title="Agenda de entregas" detail="Consultar próximos compromisos" onPress={() => router.navigate('/agenda')} />
+              </View>
+            ) : null}
+          </>
         )}
 
-        {can('agenda.read') ? (
-          <View className="mt-3">
-            <Card onPress={() => router.navigate('/agenda')}>
-              <Text className="text-base font-semibold text-cafe">Agenda de entregas</Text>
-              <Text className="mt-0.5 text-sm text-cafe/70">Consultar próximos compromisos</Text>
-            </Card>
-          </View>
-        ) : null}
+        <View className="mt-6">
+          <SyncStatus />
+        </View>
       </ScrollView>
     </Screen>
   );
