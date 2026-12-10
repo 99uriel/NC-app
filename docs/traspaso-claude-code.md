@@ -29,7 +29,21 @@ git push -u origin estructura/escritura-offline
 - Cliente de API: `config()`, `searchClients()`, `createOrder()`.
 - Pruebas: 80 pruebas unitarias + 15 de contrato contra el servidor real.
 
-## Lo que falta en la Fase 2 (la parte visible)
+## Avance con Claude Code (10 dic 2026)
+
+Hecho en `estructura/escritura-offline` (los 7 puntos de abajo):
+
+- `app/nuevo-pedido.tsx`: pedido nuevo. Busca la clienta en la PC o en la copia local, avisa si parece duplicada (pide marcar "Es otra clienta" para mandar `confirm_new`), medidas, servicios del catálogo activo y libres, pago (completo, anticipo con botón "50 %" o paga al entregar) y método, día y hora de entrega con el horario del taller, motivo de horario especial, ubicación, número de prendas, prendas y notas. Guarda en la cola de envíos y abre Pendientes.
+- `app/pendientes.tsx`: la cola, con su estado. Lo rechazado o en conflicto se puede reintentar o descartar (descartar pide confirmación).
+- `src/auth/AuthProvider.tsx`: sincroniza al entrar, al volver a la app y cada minuto mientras no haya conexión o haya algo por enviar; botón manual en el indicador. No se agregó NetInfo (sería una dependencia nueva): la red recuperada se detecta con ese reintento cada minuto.
+- Lectura con respaldo (`read` en `AuthProvider`, `src/sync/fallback.ts`): Inicio, Pedidos, detalle, Agenda y Listos usan la copia local si la PC no responde.
+- Entrada sin conexión con el último usuario (solo nombre, rol, permisos y zona; nunca contraseña ni token). Al abrir sin red entra solo; en la pantalla de acceso hay un botón "Seguir sin conexión como …". Cerrar sesión a propósito borra esa entrada.
+- `src/components/SyncStatus.tsx`: "En línea / Sin conexión · N por enviar · N por revisar", última sincronización y botón "Sincronizar ahora". Está en Inicio y en Pendientes.
+- Pruebas nuevas: `tests/screens-fase2.test.tsx`, `tests/auth.test.tsx` y casos en `draft`, `format` y `offline`. Total: 109 pruebas sin servidor.
+
+Pendiente de comprobar en la PC: la prueba de contrato contra office-8-bit en modo demo (no se tocó el cliente de API) y un pedido real de punta a punta en el celular.
+
+## Lo que faltaba en la Fase 2 (la parte visible)
 
 1. Pantalla **Nuevo pedido**: buscar clienta (con aviso de duplicado y `confirm_new`), medidas, servicios del catálogo, tipo y método de pago, anticipo (con ayuda "50 %"), fecha y hora de entrega, ubicación, número de prendas, notas y motivo de horario especial.
 2. Pantalla de **pendientes por enviar** (cola): reintentar o descartar los `conflict` / `rejected`.
@@ -41,7 +55,7 @@ git push -u origin estructura/escritura-offline
 
 ## Decisiones que necesitan la aprobación de Uriel
 
-- **Tablas locales nuevas** fuera del esquema NC: `cache_orders`, `cache_clients`, `cache_config`, `outbox` (además de `local_meta`, que ya aprobó). `AGENTS.md` pide preguntar antes de cambiar el esquema local; **todavía no se ha preguntado**. Están en `src/db/local.ts`.
+- **Tablas locales nuevas** fuera del esquema NC: `cache_orders`, `cache_clients`, `cache_config`, `outbox` (además de `local_meta`). **Aprobadas por Uriel** el 10 dic 2026. Están en `src/db/local.ts`.
 - Dependencias agregadas en fases 0–1 (`react-dom`, `react-native-reanimated`, `react-native-worklets`, herramientas de prueba): ya se informaron antes.
 
 ## Cómo comprobar el proyecto

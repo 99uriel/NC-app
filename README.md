@@ -29,9 +29,9 @@ Las mismas que Onenie Control, adaptadas a NC, no su modelo de trabajo:
 - Agenda por semana y por día
 - Listos para recoger, que se actualiza sola cada 15 segundos
 - Las pestañas se ocultan si el usuario no tiene el permiso; el servidor lo valida igual
-- Solo consulta, con la PC en línea. Escribir y trabajar sin conexión llega en las fases 2 y 3
+- Solo consulta, con la PC en línea (la Fase 2 agrega la copia local)
 
-**Fase 2 (escribir y sin conexión)**: en curso en `estructura/escritura-offline`. Ya está la base (caché, cola de envíos, sincronización, reglas del pedido nuevo); faltan las pantallas. Ver [`docs/traspaso-claude-code.md`](docs/traspaso-claude-code.md).
+**Fase 2 (escribir y sin conexión)**: lista para revisión en `estructura/escritura-offline`: pedido nuevo, pendientes por enviar, sincronización automática y manual, lectura y entrada sin conexión. Falta probarla contra la PC. Ver [`docs/traspaso-claude-code.md`](docs/traspaso-claude-code.md).
 
 El plan completo está en
 [`docs/plan-apk-nc-operativo.md`](docs/plan-apk-nc-operativo.md).
