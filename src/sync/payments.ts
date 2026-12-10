@@ -39,7 +39,7 @@ export type SendResult =
   | { status: 'failed'; error: ApiError }; // la PC no lo aceptó: hay que revisarlo
 
 // Errores 4xx (salvo 429) son una respuesta de la PC: reintentar igual no cambia nada.
-const refused = (error: ApiError) => error.status !== null && error.status >= 400 && error.status < 500 && error.status !== 429;
+export const refused = (error: ApiError) => error.status !== null && error.status >= 400 && error.status < 500 && error.status !== 429;
 
 export async function sendPayment(
   db: Db,

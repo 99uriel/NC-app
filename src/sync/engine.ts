@@ -9,9 +9,10 @@ import { readMeta, saveLastSync, writeMeta } from '../db/meta';
 import type { Db } from '../db/types';
 import { cachedOpenOrderIds, clearCache, detailAge, saveConfig, saveDetail, saveSummaries } from './cache';
 import { markAttempt, markFailed, markSent, MAX_ATTEMPTS, pendingItems } from './outbox';
+import { listPendingExpenses, sendExpense } from './expenses';
 import { listPending, sendPayment } from './payments';
 
-export type SyncApi = Pick<NcClient, 'me' | 'config' | 'orders' | 'order' | 'createOrder' | 'addPayment'>;
+export type SyncApi = Pick<NcClient, 'me' | 'config' | 'orders' | 'order' | 'createOrder' | 'addPayment' | 'addExpense'>;
 
 export interface SyncOptions {
   db: Db;
@@ -31,6 +32,7 @@ export interface SyncResult {
   conflicts: number;
   // Cobros por confirmar que la PC confirmó en esta vuelta.
   payments: number;
+  expenses: number;
   pulled: boolean;
   // Por qué se detuvo antes de terminar, si pasó: sin conexión, PC ocupada u otro error.
   stoppedBy: 'offline' | 'busy' | 'error' | null;
@@ -74,7 +76,7 @@ function stopReason(error: ApiError): 'offline' | 'busy' | 'error' {
 
 export async function syncAll(options: SyncOptions): Promise<SyncResult> {
   const { db, api, userId, now = () => new Date(), pull = true, concurrency = 4, freshMs = 10 * 60 * 1000 } = options;
-  const result: SyncResult = { sent: 0, rejected: 0, conflicts: 0, payments: 0, pulled: false, stoppedBy: null };
+  const result: SyncResult = { sent: 0, rejected: 0, conflicts: 0, payments: 0, expenses: 0, pulled: false, stoppedBy: null };
   const stamp = () => now().toISOString();
 
   await claimCache(db, userId);
@@ -128,6 +130,18 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
     if (pending.error) continue; // rechazado: espera revisión
     const sent = await sendPayment(db, api, pending, stamp());
     if (sent.status === 'sent') result.payments += 1;
+    if (sent.status === 'pending') {
+      result.stoppedBy = stopReason(sent.error);
+      result.error = sent.error.message;
+      return result;
+    }
+  }
+
+  // 1c) Gastos por confirmar, igual que los cobros.
+  for (const item of await listPendingExpenses(db, userId)) {
+    if (item.error) continue;
+    const sent = await sendExpense(db, api, item);
+    if (sent.status === 'sent') result.expenses += 1;
     if (sent.status === 'pending') {
       result.stoppedBy = stopReason(sent.error);
       result.error = sent.error.message;

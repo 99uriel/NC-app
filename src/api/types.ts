@@ -157,6 +157,15 @@ export interface NewOrderPayload {
   request_key: string;
 }
 
+// Cuerpo de POST /api/operativo/sales/expenses (gasto del taller). Lleva request_key: reenviarlo
+// igual no lo duplica.
+export interface ExpensePayload {
+  category: string;
+  date: string; // día del gasto, "2026-12-10"
+  amount_minor: number;
+  request_key: string;
+}
+
 // Cuerpo de POST /api/operativo/orders/:id/payment. version es la del pedido al capturar: si
 // cambió, la PC responde 409. Reenviar el mismo cuerpo (misma request_key) no duplica el cobro.
 export interface PaymentPayload {

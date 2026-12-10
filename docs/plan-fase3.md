@@ -80,12 +80,14 @@ La PC ya tiene el corte "a ciegas" (`operativo_cash.py`), que es lo que se neces
 - Nota: `docs/especificacion-completa-nc.md` solo describe `cash_closures`; la PC actual usa
   además `cash_days` y `cash_attempts`. Manda lo que dice el código de la PC.
 
-## 3.5 Gastos del taller — pendiente
+## 3.5 Gastos del taller — HECHO (rama `estructura/fase3-gastos`)
 
 - Ruta `POST sales/expenses` con `{category, date, amount_minor, request_key}`, permiso
   `expenses.manage`. Lleva `request_key`: va por la cola sin duplicar, igual que los cobros.
 - Son los gastos del reporte por periodo (ganancia = ventas − gastos). Los gastos de caja del
   corte (3.4) se capturan dentro del corte, no aquí.
+- En la app: Ventas → "Registrar gasto" (concepto, fecha con calendario hasta hoy, monto).
+  Sin conexión queda "por confirmar" y se envía solo; reintentar no lo duplica.
 
 ## Orden de trabajo
 

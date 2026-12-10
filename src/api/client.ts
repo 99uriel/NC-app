@@ -5,6 +5,7 @@ import type {
   HomeData,
   NewOrderPayload,
   PaymentPayload,
+  ExpensePayload,
   NcUser,
   OrderDetail,
   OrderList,
@@ -171,6 +172,10 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     // Registra un cobro. Reenviar el mismo cuerpo devuelve el pedido sin duplicar el cobro.
     async addPayment(orderId: number, payload: PaymentPayload): Promise<OrderDetail> {
       return (await request('POST', `orders/${orderId}/payment`, payload)) as OrderDetail;
+    },
+    // Registra un gasto del taller. Reenviar el mismo cuerpo devuelve el mismo gasto.
+    async addExpense(payload: ExpensePayload): Promise<{ id: number }> {
+      return (await request('POST', 'sales/expenses', payload)) as { id: number };
     },
     async logout(): Promise<void> {
       try {

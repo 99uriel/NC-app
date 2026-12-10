@@ -15,6 +15,7 @@ import type { CacheContext } from '../sync/cache';
 import { syncAll } from '../sync/engine';
 import { isOffline, withFallback } from '../sync/fallback';
 import { countByStatus } from '../sync/outbox';
+import { listPendingExpenses } from '../sync/expenses';
 import { listPending } from '../sync/payments';
 
 type Status = 'loading' | 'signedOut' | 'signedIn';
@@ -220,7 +221,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { db: d, user: u } = live.current;
     if (!d || !u) return;
     const counts = await countByStatus(d, u.id);
-    const payments = await listPending(d, u.id);
+    const payments = [...(await listPending(d, u.id)), ...(await listPendingExpenses(d, u.id))];
     const failed = payments.filter((p) => p.error).length;
     const lastSync = await readLastSync(d);
     setSync((s) => ({
