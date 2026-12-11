@@ -24,7 +24,7 @@ import {
 } from '../src/orders/draft';
 import type { DraftField, OrderDraft } from '../src/orders/draft';
 import { knownClients, normalizeName, readConfig, saveClients, searchClientsCache } from '../src/sync/cache';
-import { enqueueOrder } from '../src/sync/outbox';
+import { enqueueOrder, sentOrderId } from '../src/sync/outbox';
 import { colors } from '../src/theme/colors';
 
 const PAYMENT_KINDS = [
@@ -188,8 +188,10 @@ export default function NuevoPedidoScreen() {
       const payload = buildPayload(draft, { catalog: config?.catalog ?? [], now: new Date(), timezone, requestKey });
       await enqueueOrder(db, user.id, payload, orderLabel(payload), new Date().toISOString());
       await refreshQueue();
-      void syncNow(false);
-      router.replace('/pendientes');
+      // Si la PC lo recibe de inmediato, se abre el ticket para mandarlo; si no, queda en Pendientes.
+      await syncNow(false);
+      const orderId = can('tickets.issue') ? await sentOrderId(db, payload.request_key) : null;
+      router.replace(orderId ? `/ticket/${orderId}` : '/pendientes');
     } catch (e) {
       if (e instanceof DraftError && e.field) fail(e.field, e.message);
       else setError(e instanceof DraftError ? e.message : errorText(e));

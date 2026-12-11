@@ -41,6 +41,15 @@ export async function enqueueOrder(
 export const listOutbox = (db: Db, userId: number) =>
   db.all<OutboxItem>('SELECT * FROM outbox WHERE user_id = ? ORDER BY id DESC', [userId]);
 
+// Número del pedido en la PC, si ese envío ya llegó.
+export async function sentOrderId(db: Db, requestKey: string): Promise<number | null> {
+  const row = await db.first<{ order_id: number | null }>(
+    "SELECT order_id FROM outbox WHERE request_key = ? AND status = 'sent'",
+    [requestKey],
+  );
+  return row?.order_id ?? null;
+}
+
 export const pendingItems = (db: Db, userId: number) =>
   db.all<OutboxItem>("SELECT * FROM outbox WHERE user_id = ? AND status = 'pending' ORDER BY id", [userId]);
 

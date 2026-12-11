@@ -234,6 +234,13 @@ maybe('contrato con el servidor real', () => {
 
       const owing = (await client.balances()).clients.flatMap((c) => c.orders).find((o) => o.id === created.id);
       expect(owing).toEqual({ id: created.id, folio: created.folio, balance_minor: 10000 });
+
+      // Ticket con QR: pedirlo otra vez sin cambios devuelve el mismo código.
+      const ticket = await client.issueTicket(created.id);
+      expect(ticket).toMatchObject({ order_id: created.id, folio: created.folio, kind: 'order', balance_minor: 10000, garments: 1 });
+      expect(ticket.token.length).toBeGreaterThan(20);
+      expect(ticket.items).toEqual([{ description: 'Bastilla de contrato', quantity: 1, unit_minor: 30000 }]);
+      expect((await client.issueTicket(created.id)).token).toBe(ticket.token);
     });
 
     it('gasto del taller: reenviar la misma clave no lo duplica y otra cantidad da conflict', async () => {

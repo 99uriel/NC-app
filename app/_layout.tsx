@@ -18,6 +18,7 @@ function Routes() {
           <Stack.Screen name="nuevo-pedido" />
           <Stack.Screen name="pendientes" />
           <Stack.Screen name="cobro/[id]" />
+          <Stack.Screen name="ticket/[id]" />
           <Stack.Screen name="gasto" />
           <Stack.Screen name="corte" />
         </Stack.Protected>

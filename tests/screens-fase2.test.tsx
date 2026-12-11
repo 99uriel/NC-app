@@ -10,7 +10,7 @@ import type { ConfigData, NewOrderPayload } from '../src/api/types';
 import type { Db } from '../src/db/types';
 import { emptyDraft, buildPayload } from '../src/orders/draft';
 import { saveClients } from '../src/sync/cache';
-import { enqueueOrder, listOutbox, markFailed } from '../src/sync/outbox';
+import { enqueueOrder, listOutbox, markFailed, markSent } from '../src/sync/outbox';
 import { createTestDb } from './helpers/testDb';
 
 const mockUseAuth = jest.fn();
@@ -196,6 +196,32 @@ describe('Nuevo pedido', () => {
     expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
   });
 
+  it('si la PC lo recibe al momento, abre el ticket para mandarlo', async () => {
+    const syncNow = jest.fn(async () => {
+      const [item] = await listOutbox(db, 1);
+      await markSent(db, item.id, 55, 'NC-000055', new Date().toISOString());
+    });
+    setup({ syncNow }, [...SALE, 'tickets.issue']);
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, '50 %');
+    await press(tree, 'Guardar pedido');
+    expect(mockRouter.replace).toHaveBeenCalledWith('/ticket/55');
+  });
+
+  it('sin permiso de tickets va a Pendientes aunque ya se haya enviado', async () => {
+    const syncNow = jest.fn(async () => {
+      const [item] = await listOutbox(db, 1);
+      await markSent(db, item.id, 55, 'NC-000055', new Date().toISOString());
+    });
+    setup({ syncNow });
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, '50 %');
+    await press(tree, 'Guardar pedido');
+    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
+  });
+
   it('el día se elige en el calendario del teléfono', async () => {
     setup();
     const tree = await render(<NuevoPedidoScreen />);
@@ -350,6 +376,19 @@ describe('Pendientes por enviar', () => {
     expect((JSON.parse(item.payload) as NewOrderPayload).client.confirm_new).toBe(true);
     expect(item.request_key).not.toBe('nc-prueba-tres-0003');
     expect(state.syncNow).toHaveBeenCalledWith(false);
+  });
+
+  it('lo ya enviado ofrece mandar el ticket solo con permiso', async () => {
+    const id = await queue('Clienta Uno', 'nc-prueba-uno-0001');
+    await markSent(db, id, 55, 'NC-000055', new Date().toISOString());
+    setup({}, ['tickets.issue']);
+    const tree = await render(<PendientesScreen />);
+    expect(texts(tree)).toContain('Enviado · NC-000055');
+    await press(tree, 'Mandar ticket');
+    expect(mockRouter.push).toHaveBeenCalledWith('/ticket/55');
+
+    setup();
+    expect(texts(await render(<PendientesScreen />))).not.toContain('Mandar ticket');
   });
 
   it('sin nada capturado lo dice', async () => {

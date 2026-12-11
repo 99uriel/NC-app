@@ -13,7 +13,8 @@
       "expo-router",
       "expo-sqlite",
       "@react-native-community/datetimepicker",
-      "./plugins/withNcCertificate"
+      "./plugins/withNcCertificate",
+      "expo-sharing"
     ]
   }
 }

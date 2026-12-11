@@ -17,6 +17,7 @@ import type {
   OrderSummary,
   ReadyOrder,
   Role,
+  Ticket,
 } from './types';
 
 export type { NcUser, Role } from './types';
@@ -184,6 +185,10 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     // Saldos por cobrar de todos los pedidos (requiere sales.read).
     async balances(): Promise<Balances> {
       return (await request('GET', 'sales/balances')) as Balances;
+    },
+    // Ticket con QR del pedido (requiere tickets.issue). Si nada cambió, la PC devuelve el mismo.
+    async issueTicket(orderId: number): Promise<Ticket> {
+      return (await request('POST', `orders/${orderId}/tickets`, { kind: 'order' })) as Ticket;
     },
     // Registra un gasto del taller. Reenviar el mismo cuerpo devuelve el mismo gasto.
     async addExpense(payload: ExpensePayload): Promise<{ id: number }> {

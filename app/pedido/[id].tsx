@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { MapPin } from 'lucide-react-native';
+import { MapPin, QrCode } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
@@ -197,6 +197,13 @@ export default function PedidoScreen() {
               ) : null}
             </Card>
           </View>
+        ) : null}
+
+        {can('tickets.issue') && order.state !== 'cancelled' ? (
+          <Pressable onPress={() => router.push(`/ticket/${order.id}`)} className="mt-3 flex-row items-center justify-center rounded-lg border border-cafe py-2.5">
+            <QrCode color={colors.cafe} size={18} strokeWidth={1.75} />
+            <Text className="ml-2 text-sm font-semibold text-cafe">Ticket con QR</Text>
+          </Pressable>
         ) : null}
 
         {order.movements && order.movements.length > 0 ? (

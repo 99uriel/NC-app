@@ -60,6 +60,25 @@ export interface Balances {
   clients: { id: number; name: string; balance_minor: number; orders: { id: number; folio: string; balance_minor: number }[] }[];
 }
 
+// Ticket que emite la PC (POST orders/{id}/tickets). `token` va dentro del QR.
+export interface Ticket {
+  token: string;
+  order_id: number;
+  version: number;
+  kind: 'order' | 'payment';
+  folio: string;
+  name: string;
+  phone: string | null;
+  received_at: string;
+  due_local: string;
+  total_minor: number;
+  paid_minor: number;
+  balance_minor: number;
+  garments: number;
+  items: { description: string; quantity: number; unit_minor: number }[];
+  payments: { amount_minor: number; method: 'cash' | 'transfer'; received_at: string }[];
+}
+
 export interface ReadyOrder {
   id: number;
   folio: string;

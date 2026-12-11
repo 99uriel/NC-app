@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { Alert, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 
 import { useAuth } from '../src/auth/AuthProvider';
@@ -16,7 +17,8 @@ const STATUS: Record<OutboxItem['status'], string> = {
 };
 
 export default function PendientesScreen() {
-  const { db, user, sync, syncNow, refreshQueue } = useAuth();
+  const { db, user, sync, syncNow, refreshQueue, can } = useAuth();
+  const router = useRouter();
   const { data, error, loading, retry } = useLoad(
     async () => (db && user ? listOutbox(db, user.id) : []),
     sync.version,
@@ -94,6 +96,11 @@ export default function PendientesScreen() {
                 {isDuplicateClient(item) ? (
                   <Pressable onPress={() => sendAsNew(item)} className="mt-2 self-start rounded-lg border border-cafe px-3 py-1.5">
                     <Text className="text-sm font-semibold text-cafe">Es otra clienta: enviar como nueva</Text>
+                  </Pressable>
+                ) : null}
+                {item.status === 'sent' && item.order_id && can('tickets.issue') ? (
+                  <Pressable onPress={() => router.push(`/ticket/${item.order_id}`)} className="mt-2 self-start rounded-lg border border-cafe px-3 py-1.5">
+                    <Text className="text-sm font-semibold text-cafe">Mandar ticket</Text>
                   </Pressable>
                 ) : null}
                 {review ? (
