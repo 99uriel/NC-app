@@ -60,7 +60,7 @@ export default function AgendaScreen() {
       </View>
 
       {error && !data ? (
-        <ErrorBox message={error} onRetry={retry} />
+        <ErrorBox message={error} onRefresh={retry} />
       ) : loading || !data ? (
         <Loading />
       ) : (

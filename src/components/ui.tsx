@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import type { LucideIcon } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { OrderSummary } from '../api/types';
@@ -86,14 +86,20 @@ export function Loading() {
   );
 }
 
-export function ErrorBox({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
+// Sin botón: se vuelve a intentar deslizando hacia abajo. Con onRefresh (cuando el aviso ocupa
+// la pantalla) el aviso mismo se puede deslizar; dentro de una lista, ya lo hace la lista.
+export function ErrorBox({ message, onRefresh }: { message: string; onRefresh?: () => void }) {
+  const box = (
     <View className="m-5 rounded-xl border border-red-800/40 bg-red-50 p-4">
       <Text className="text-sm text-red-900">{message}</Text>
-      <Pressable onPress={onRetry} className="mt-3 self-start rounded-lg border border-cafe px-4 py-2">
-        <Text className="text-sm font-semibold text-cafe">Reintentar</Text>
-      </Pressable>
+      <Text className="mt-2 text-xs text-red-900/70">Desliza hacia abajo para volver a intentar.</Text>
     </View>
+  );
+  if (!onRefresh) return box;
+  return (
+    <ScrollView contentContainerClassName="flex-grow" refreshControl={<RefreshControl refreshing={false} onRefresh={onRefresh} />}>
+      {box}
+    </ScrollView>
   );
 }
 

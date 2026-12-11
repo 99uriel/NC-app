@@ -97,6 +97,20 @@ describe('copia local: lectura sin conexión', () => {
     expect(early).toEqual([4]);
   });
 
+  it('por asignar: sin hacer y sin ninguna prenda ubicada', async () => {
+    await cache.saveSummaries(db, [summary(7, { name: 'Sin lugar', locations: null }), summary(8, { state: 'ready', locations: null })], NOW.toISOString());
+    expect((await cache.listOrders(db, { state: 'unassigned' }, CTX)).orders.map((o) => o.id)).toEqual([7]);
+  });
+
+  it('pendientes de cobro sin conexión: detalles con saldo, sin cancelados', async () => {
+    await cache.saveDetail(db, detail(1, { name: 'María López', balance_minor: 30000 }), NOW.toISOString());
+    await cache.saveDetail(db, detail(2, { balance_minor: 0 }), NOW.toISOString());
+    await cache.saveDetail(db, detail(6, { state: 'cancelled', balance_minor: 10000 }), NOW.toISOString());
+    const owing = await cache.unpaidFromCache(db);
+    expect(owing.balance_minor).toBe(30000);
+    expect(owing.clients).toEqual([{ id: 101, name: 'María López', balance_minor: 30000, orders: [{ id: 1, folio: 'NC-000001', balance_minor: 30000 }] }]);
+  });
+
   it('filtra entregas de hoy, mañana y atrasadas', async () => {
     const ids = async (state: string) => (await cache.listOrders(db, { state }, CTX)).orders.map((o) => o.id);
     expect(await ids('today')).toEqual([2]);

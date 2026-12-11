@@ -215,6 +215,27 @@ maybe('contrato con el servidor real', () => {
       expect(settled.payments?.map((p) => p.kind)).toEqual(['partial', 'settlement']);
     });
 
+    it('nota interna por servicio, asignar ubicación con la versión y saldos por cobrar', async () => {
+      const { day } = await client.home();
+      const created = await client.createOrder(
+        newOrder(nextWorkday(day), key('pedido-0008'), {
+          client: { id: null, name: `Clienta Ubicar ${RUN}`, phone: `8195${PHONE}`, confirm_new: false },
+          items: [{ description: 'Bastilla de contrato', quantity: 1, unit_minor: 30000, catalog_id: null, notes: 'Largo: 90 cm' }],
+        }) as never,
+      );
+      expect(created.units.map((u) => u.notes)).toEqual(['Largo: 90 cm']);
+      const listed = await client.orders({ state: 'pending', q: `Clienta Ubicar ${RUN}` });
+      expect(listed.orders[0].locations).toBeNull(); // lo que usa "Por asignar"
+
+      const spot = (await client.config()).locations[0];
+      const moved = await client.moveGarments(created.id, spot.id, created.version);
+      expect(moved.garments.every((g) => g.location_id === spot.id)).toBe(true);
+      expect((await client.moveGarments(created.id, spot.id, created.version).catch((e) => e)).kind).toBe('conflict'); // versión vieja
+
+      const owing = (await client.balances()).clients.flatMap((c) => c.orders).find((o) => o.id === created.id);
+      expect(owing).toEqual({ id: created.id, folio: created.folio, balance_minor: 10000 });
+    });
+
     it('gasto del taller: reenviar la misma clave no lo duplica y otra cantidad da conflict', async () => {
       const { day } = await client.me();
       const payload = { category: 'Hilos de prueba', date: day as string, amount_minor: 2000, request_key: key('gasto-0001') };

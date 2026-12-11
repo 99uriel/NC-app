@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 
 import type { OrderDetail, PaymentMethod } from '../../src/api/types';
 import { errorText, useAuth } from '../../src/auth/AuthProvider';
@@ -34,7 +34,7 @@ export default function CobroScreen() {
   const orderId = Number(id);
   const { user, db, timezone, can, read, request, refreshQueue, sync } = useAuth();
   const key = `${orderId}|${sync.version}`;
-  const { data, error, loading, retry } = useLoad(
+  const { data, error, loading, refreshing, reload, retry } = useLoad(
     () => read((c) => c.order(orderId), (d, ctx) => orderFromCache(d, orderId, ctx)),
     key,
   );
@@ -64,7 +64,7 @@ export default function CobroScreen() {
     return (
       <Screen>
         <ScreenHeader title="Registrar cobro" back />
-        <ErrorBox message={error} onRetry={retry} />
+        <ErrorBox message={error} onRefresh={retry} />
       </Screen>
     );
   }
@@ -142,7 +142,10 @@ export default function CobroScreen() {
   return (
     <Screen bottom>
       <ScreenHeader title="Registrar cobro" subtitle={`${order.folio} · ${order.name}`} back />
-      <ScrollView contentContainerClassName="px-5 pb-16" keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerClassName="px-5 pb-16"
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}>
         <Card>
           <Row label="Total" value={money(order.total_minor ?? 0)} />
           <Row label="Pagado" value={money(order.paid_minor ?? 0)} />

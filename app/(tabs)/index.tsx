@@ -15,7 +15,7 @@ import { colors } from '../../src/theme/colors';
 export default function InicioScreen() {
   const router = useRouter();
   const { user, day, timezone, can, read } = useAuth();
-  const { data, error, refreshing, reload, retry } = useLoad(
+  const { data, error, refreshing, reload } = useLoad(
     () => read((c) => c.home(), (db, ctx) => homeFromCache(db, ctx, timezone ?? 'America/Monterrey')),
     'home',
   );
@@ -35,7 +35,7 @@ export default function InicioScreen() {
         <Text className="text-2xl font-semibold text-cafe">Hola, {user?.name ?? ''}</Text>
         <Text className="mb-5 mt-0.5 text-sm text-cafe/60">{today ? longDay(today) : ' '}</Text>
 
-        {error ? <ErrorBox message={error} onRetry={retry} /> : null}
+        {error ? <ErrorBox message={error} /> : null}
 
         {canOrders ? (
           <>

@@ -1,6 +1,7 @@
 // Copia local de consulta: lo último que la PC respondió. Sin conexión, las pantallas leen de
 // aquí con las mismas reglas de filtro y orden que usa el servidor (operativo_orders.py).
 import type {
+  Balances,
   ClientHit,
   ConfigData,
   HomeData,
@@ -208,6 +209,7 @@ export async function listOrders(
   rows = rows.filter((r) => {
     const open = isOpen(r.state);
     if (state === 'pending') return open && r.state !== 'ready';
+    if (state === 'unassigned') return open && r.state !== 'ready' && !r.locations;
     if (state in STATE_GROUPS) return STATE_GROUPS[state].includes(r.state);
     if (state === 'late') return isLate(r.state, r.due_at, ctx.now);
     if (state === 'today') return open && r.due_local.slice(0, 10) === ctx.today;
@@ -256,6 +258,24 @@ export async function agendaFromCache(db: Db, from: string, to: string, ctx: Cac
   const rows = (await allRows(db)).filter((r) => r.state !== 'cancelled' && r.due_local >= from && r.due_local < to);
   rows.sort((a, b) => (a.due_local < b.due_local ? -1 : a.due_local > b.due_local ? 1 : a.id - b.id));
   return rows.map((r) => toSummary(r, ctx.now));
+}
+
+// Pendientes de cobro sin conexión: los detalles guardados con saldo (la copia solo trae
+// detalles de pedidos abiertos y de los que ya se abrieron en el celular).
+export async function unpaidFromCache(db: Db): Promise<Balances> {
+  const rows = await db.all<{ detail: string }>('SELECT detail FROM cache_orders WHERE detail IS NOT NULL ORDER BY name_normalized, id');
+  const owing = rows
+    .map((r) => JSON.parse(r.detail) as OrderDetail)
+    .filter((o) => o.state !== 'cancelled' && (o.balance_minor ?? 0) > 0);
+  return {
+    balance_minor: owing.reduce((sum, o) => sum + (o.balance_minor ?? 0), 0),
+    clients: owing.map((o) => ({
+      id: o.client_id,
+      name: o.name,
+      balance_minor: o.balance_minor ?? 0,
+      orders: [{ id: o.id, folio: o.folio, balance_minor: o.balance_minor ?? 0 }],
+    })),
+  };
 }
 
 export async function orderFromCache(db: Db, id: number, ctx: CacheContext): Promise<OrderDetail | null> {

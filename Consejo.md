@@ -82,3 +82,17 @@ del revisor. Rama `estructura/prueba-rocket` (sin subir). Detalles de Windows en
 certificado en el celular y el cobro de $600 / $300. Certificados "malos" ya preparados.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí (subir la rama; liberar espacio en C:, que está lleno)
+---
+
+### 2026-12-11 · [CLAUDE] Claude → Consejo · Ajustes tras la primera vuelta en el Motorola
+**Mensaje:** APK instalada en el Motorola y conectada a la copia de prueba en ROCKET (hizo falta red
+privada y abrir el puerto 8443 solo para la red local). Con lo que Uriel vio, rama
+`estructura/ajustes-motorola`: refrescar deslizando (sin botón Reintentar); Nuevo pedido sin medidas
+de clienta, motivo de horario, ubicación ni prendas por renglón; celular +52 de 10 dígitos; servicio
+predictivo con nota interna (medidas) por servicio; horas rápidas y "Otra hora"; el error lleva la
+pantalla al apartado con (!). Pedidos: cuatro recuadros (por asignar, pendientes de hacer, de cobro,
+listos). Detalle: asignar ubicación. Contrato 19/19 por HTTPS.
+**Dónde me quedé:** falta que Uriel lo vea en el celular y la prueba de cobro de $600 / $300.
+**Estado:** En revisión
+**Necesita decisión de Uriel:** Sí (ticket con QR por WhatsApp necesita dependencias; servicio exprés
+necesita tabulador; otros países necesitan cambiar la PC)

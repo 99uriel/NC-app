@@ -1,4 +1,4 @@
-import { Alert, FlatList, Pressable, Text, View } from 'react-native';
+import { Alert, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 
 import { useAuth } from '../src/auth/AuthProvider';
 import { SyncStatus } from '../src/components/SyncStatus';
@@ -70,7 +70,7 @@ export default function PendientesScreen() {
         <SyncStatus link={false} />
       </View>
       {error && !data ? (
-        <ErrorBox message={error} onRetry={retry} />
+        <ErrorBox message={error} onRefresh={retry} />
       ) : loading || !data ? (
         <Loading />
       ) : (
@@ -80,6 +80,7 @@ export default function PendientesScreen() {
           contentContainerClassName="px-5 pb-10"
           ItemSeparatorComponent={() => <View className="h-3" />}
           ListEmptyComponent={<Empty text="No hay pedidos capturados en el celular." />}
+          refreshControl={<RefreshControl refreshing={sync.running} onRefresh={() => void syncNow(false)} />}
           renderItem={({ item }) => {
             const review = item.status === 'conflict' || item.status === 'rejected';
             return (

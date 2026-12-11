@@ -1,5 +1,6 @@
 import { ApiError, kindFromStatus } from './errors';
 import type {
+  Balances,
   ClientHit,
   ConfigData,
   HomeData,
@@ -175,6 +176,14 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     // Registra un cobro. Reenviar el mismo cuerpo devuelve el pedido sin duplicar el cobro.
     async addPayment(orderId: number, payload: PaymentPayload): Promise<OrderDetail> {
       return (await request('POST', `orders/${orderId}/payment`, payload)) as OrderDetail;
+    },
+    // Pone todas las prendas sin entregar en una ubicación. Solo en línea: lleva la versión del pedido.
+    async moveGarments(orderId: number, locationId: number, version: number): Promise<OrderDetail> {
+      return (await request('POST', `orders/${orderId}/move`, { location_id: locationId, version })) as OrderDetail;
+    },
+    // Saldos por cobrar de todos los pedidos (requiere sales.read).
+    async balances(): Promise<Balances> {
+      return (await request('GET', 'sales/balances')) as Balances;
     },
     // Registra un gasto del taller. Reenviar el mismo cuerpo devuelve el mismo gasto.
     async addExpense(payload: ExpensePayload): Promise<{ id: number }> {

@@ -1,12 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MapPin } from 'lucide-react-native';
+import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
-import { useAuth } from '../../src/auth/AuthProvider';
-import { Card, ErrorBox, Loading, Screen, ScreenHeader, Seam, StatusBadge } from '../../src/components/ui';
+import { errorText, useAuth } from '../../src/auth/AuthProvider';
+import { Card, Chip, ErrorBox, Loading, Screen, ScreenHeader, Seam, StatusBadge } from '../../src/components/ui';
 import { localDue, money, receivedDay, STATE_LABELS } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
-import { orderFromCache } from '../../src/sync/cache';
+import { orderFromCache, readConfig, saveDetail } from '../../src/sync/cache';
 import { colors } from '../../src/theme/colors';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -22,17 +23,21 @@ export default function PedidoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
   const router = useRouter();
-  const { read, timezone, can } = useAuth();
+  const { read, request, db, timezone, can } = useAuth();
   const { data: order, error, loading, refreshing, reload, retry } = useLoad(
-    () => read((c) => c.order(orderId), (db, ctx) => orderFromCache(db, orderId, ctx)),
+    () => read((c) => c.order(orderId), (d, ctx) => orderFromCache(d, orderId, ctx)),
     orderId,
   );
+  const { data: config } = useLoad(() => read((c) => c.config(), (d) => readConfig(d)), 'config');
+  const [placing, setPlacing] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
 
   if (error && !order) {
     return (
       <Screen>
         <ScreenHeader title="Detalle del pedido" back />
-        <ErrorBox message={error} onRetry={retry} />
+        <ErrorBox message={error} onRefresh={retry} />
       </Screen>
     );
   }
@@ -52,6 +57,26 @@ export default function PedidoScreen() {
   const progress = Math.round(((done + (review ? 1 : 0)) / steps) * 100);
   const places = [...new Set(order.garments.map((g) => g.location || g.code || 'Sin asignar'))];
   const money_ = order.total_minor !== undefined;
+  const canPlace = can('locations.move') && !closed;
+  const spots = (config?.locations ?? []).filter((spot) => spot.active);
+  const unplaced = order.garments.some((g) => !g.delivered_at && g.location_id === null);
+
+  // La PC mueve todas las prendas sin entregar. Solo en línea: pide la versión actual del pedido.
+  async function place(locationId: number) {
+    if (!order || moving) return;
+    setMoving(true);
+    setMoveError(null);
+    try {
+      const updated = await request((c) => c.moveGarments(order.id, locationId, order.version));
+      if (db) await saveDetail(db, updated, new Date().toISOString());
+      setPlacing(false);
+      reload();
+    } catch (e) {
+      setMoveError(errorText(e));
+    } finally {
+      setMoving(false);
+    }
+  }
 
   return (
     <Screen bottom>
@@ -59,7 +84,7 @@ export default function PedidoScreen() {
       <ScrollView
         contentContainerClassName="px-5 pb-10"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}>
-        {error ? <ErrorBox message={error} onRetry={retry} /> : null}
+        {error ? <ErrorBox message={error} /> : null}
 
         <Card>
           <Text className="text-xs text-cafe/60">{order.folio}</Text>
@@ -120,7 +145,10 @@ export default function PedidoScreen() {
           </View>
         </View>
 
-        <View className="mt-3 flex-row items-center rounded-xl border border-dorado px-4 py-3">
+        <Pressable
+          disabled={!canPlace}
+          onPress={() => setPlacing(!placing)}
+          className="mt-3 flex-row items-center rounded-xl border border-dorado px-4 py-3 active:opacity-70">
           <MapPin color={colors.cafe} size={20} strokeWidth={1.75} />
           <View className="ml-3 flex-1">
             <Text className="text-xs text-cafe/60">Ubicación actual</Text>
@@ -128,7 +156,25 @@ export default function PedidoScreen() {
               {order.state === 'delivered' ? 'Salida registrada' : places.join(' · ')}
             </Text>
           </View>
-        </View>
+          {canPlace ? (
+            <Text className="text-sm font-semibold text-dorado">{placing ? 'Cerrar' : unplaced ? 'Asignar' : 'Cambiar'}</Text>
+          ) : null}
+        </Pressable>
+        {placing ? (
+          <View className="mt-2 flex-row flex-wrap gap-y-2">
+            {spots.map((spot) => (
+              <Chip
+                key={spot.id}
+                label={spot.label}
+                active={order.garments.every((g) => g.delivered_at || g.location_id === spot.id)}
+                onPress={() => void place(spot.id)}
+              />
+            ))}
+            {spots.length === 0 ? <Text className="text-sm text-cafe/70">No hay ubicaciones activas. Se dan de alta en la PC.</Text> : null}
+          </View>
+        ) : null}
+        {moving ? <Text className="mt-2 text-sm text-cafe/70">Guardando en la PC…</Text> : null}
+        {moveError ? <Text className="mt-2 text-sm text-red-800">{moveError}</Text> : null}
 
         {money_ ? (
           <View className="mt-3">

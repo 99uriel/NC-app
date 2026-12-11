@@ -1,7 +1,7 @@
 import React from 'react';
 import { Text } from 'react-native';
 import { act, create } from 'react-test-renderer';
-import type { ReactTestRenderer } from 'react-test-renderer';
+import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 
 import type { NcClient } from '../src/api/client';
 import type { OrderDetail, OrderSummary } from '../src/api/types';
@@ -100,11 +100,21 @@ async function render(element: React.ReactElement): Promise<ReactTestRenderer> {
   return tree;
 }
 
-const texts = (tree: ReactTestRenderer) =>
-  tree.root
-    .findAllByType(Text)
-    .map((node) => [node.props.children].flat(Infinity).filter((c) => typeof c === 'string' || typeof c === 'number').join(''))
-    .join(' | ');
+const textOf = (node: ReactTestInstance) =>
+  [node.props.children].flat(Infinity).filter((c) => typeof c === 'string' || typeof c === 'number').join('');
+const texts = (tree: ReactTestRenderer) => tree.root.findAllByType(Text).map(textOf).join(' | ');
+
+async function press(tree: ReactTestRenderer, label: string) {
+  let node: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === label) ?? null;
+  if (!node) throw new Error(`No se encontró "${label}"`);
+  while (node && typeof node.props.onPress !== 'function') node = node.parent;
+  if (!node) throw new Error(`"${label}" no se puede presionar`);
+  const target = node;
+  await act(async () => {
+    await target.props.onPress();
+  });
+  await act(async () => {}); // deja terminar la carga que dispara
+}
 
 // La primera pantalla tarda en compilarse.
 jest.setTimeout(30000);
@@ -137,11 +147,12 @@ describe('pantallas de la Fase 1', () => {
     expect(text).not.toContain('Entregas de hoy');
   });
 
-  it('Inicio muestra el error de conexión con Reintentar', async () => {
+  it('Inicio muestra el error de conexión y pide deslizar, sin botón', async () => {
     setup({ home: async () => { throw new Error('sin red'); } });
     const text = texts(await render(<InicioScreen />));
     expect(text).toContain('No se pudo conectar con la PC.');
-    expect(text).toContain('Reintentar');
+    expect(text).toContain('Desliza hacia abajo para volver a intentar.');
+    expect(text).not.toContain('Reintentar');
   });
 
   it('Pedidos lista tarjetas y pide el filtro que manda Inicio', async () => {
@@ -156,11 +167,54 @@ describe('pantallas de la Fase 1', () => {
     expect(text).toContain('· Atrasado');
     expect(text).toContain('Siguiente');
     expect(orders).toHaveBeenCalledWith({ q: '', state: 'today', page: 1 });
+    expect(text).toContain('Entregas de hoy  ✕');
   });
 
   it('Pedidos sin resultados dice "Sin coincidencias"', async () => {
     setup({ orders: async () => ({ orders: [], more: false }) });
     expect(texts(await render(<PedidosScreen />))).toContain('Sin coincidencias');
+  });
+
+  it('Pedidos muestra cuatro recuadros; cobro solo con permiso de ventas', async () => {
+    setup({ orders: async () => ({ orders: [], more: false }) });
+    let text = texts(await render(<PedidosScreen />));
+    for (const box of ['Por asignar', 'Pendientes de hacer', 'Listos por recoger']) expect(text).toContain(box);
+    expect(text).not.toContain('Pendientes de cobro');
+    expect(text).not.toContain('En costura'); // ya no hay fila de filtros
+    setup({ orders: async () => ({ orders: [], more: false }) }, ['orders.read', 'sales.read']);
+    text = texts(await render(<PedidosScreen />));
+    expect(text).toContain('Pendientes de cobro');
+  });
+
+  it('Por asignar deja solo pedidos sin hacer y sin ubicación', async () => {
+    const orders = jest.fn(async ({ page }: { page?: number }) =>
+      page === 1
+        ? { orders: [order({ id: 20, name: 'Sin lugar', locations: null }), order({ id: 21, name: 'Con lugar' })], more: true }
+        : { orders: [order({ id: 22, name: 'Sin lugar dos', locations: null })], more: false },
+    );
+    setup({ orders });
+    const tree = await render(<PedidosScreen />);
+    await press(tree, 'Por asignar');
+    const text = texts(tree);
+    expect(orders).toHaveBeenCalledWith({ q: '', state: 'pending', page: 2 });
+    expect(text).toContain('Sin lugar');
+    expect(text).toContain('Sin lugar dos');
+    expect(text).not.toContain('Con lugar');
+  });
+
+  it('Pendientes de cobro lista saldos y abre el pedido', async () => {
+    const balances = async () => ({
+      balance_minor: 50000,
+      clients: [{ id: 1, name: 'Clienta Saldo', balance_minor: 50000, orders: [{ id: 30, folio: 'NC-000030', balance_minor: 50000 }] }],
+    });
+    setup({ orders: async () => ({ orders: [], more: false }), balances }, ['orders.read', 'sales.read']);
+    const tree = await render(<PedidosScreen />);
+    await press(tree, 'Pendientes de cobro');
+    const text = texts(tree);
+    expect(text).toContain('Clienta Saldo');
+    expect(text).toContain('Por cobrar: $500.00');
+    await press(tree, 'Clienta Saldo');
+    expect(mockRouter.push).toHaveBeenCalledWith('/pedido/30');
   });
 
   it('Detalle muestra datos, avance, ubicación y dinero', async () => {
@@ -204,7 +258,32 @@ describe('pantallas de la Fase 1', () => {
   it('Detalle de un pedido que no existe muestra el error', async () => {
     mockParams.mockReturnValue({ id: '999' });
     setup({ order: async () => { throw new Error('404'); } });
-    expect(texts(await render(<PedidoScreen />))).toContain('Reintentar');
+    expect(texts(await render(<PedidoScreen />))).toContain('Desliza hacia abajo para volver a intentar.');
+  });
+
+  it('Detalle asigna la ubicación con la versión del pedido', async () => {
+    mockParams.mockReturnValue({ id: '12' });
+    const unplaced = detail({ garments: [{ id: 1, label: 'Prenda 1', location_id: null, delivered_at: null, location: null, code: null }] });
+    const moveGarments = jest.fn(async () => detail());
+    const config = async () => ({
+      locations: [{ id: 7, code: 'DEMO-01', label: 'Mesa de práctica', kind: 'pending' as const, active: 1 }],
+      catalog: [],
+      workers: [],
+    });
+    setup({ order: async () => unplaced, config, moveGarments }, ['orders.read', 'locations.move']);
+    const tree = await render(<PedidoScreen />);
+    expect(texts(tree)).toContain('Sin asignar');
+    await press(tree, 'Asignar');
+    await press(tree, 'Mesa de práctica');
+    expect(moveGarments).toHaveBeenCalledWith(12, 7, 1);
+  });
+
+  it('Detalle sin permiso de ubicaciones no ofrece cambiarla', async () => {
+    mockParams.mockReturnValue({ id: '12' });
+    setup({ order: async () => detail() });
+    const words = texts(await render(<PedidoScreen />)).split(' | ');
+    expect(words).not.toContain('Cambiar');
+    expect(words).not.toContain('Asignar');
   });
 
   it('Agenda muestra la semana y las entregas del día elegido', async () => {

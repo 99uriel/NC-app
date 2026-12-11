@@ -18,7 +18,7 @@ export default function ListosScreen() {
     <Screen bottom>
       <ScreenHeader title="Listos para recoger" back />
       {error && !data ? (
-        <ErrorBox message={error} onRetry={retry} />
+        <ErrorBox message={error} onRefresh={retry} />
       ) : loading || !data ? (
         <Loading />
       ) : (
@@ -34,7 +34,7 @@ export default function ListosScreen() {
           ItemSeparatorComponent={() => <View className="h-3" />}
           contentContainerClassName="px-5 pb-10"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}
-          ListHeaderComponent={error ? <ErrorBox message={error} onRetry={retry} /> : null}
+          ListHeaderComponent={error ? <ErrorBox message={error} /> : null}
           ListEmptyComponent={<Empty text="No hay pedidos listos para recoger." />}
         />
       )}
