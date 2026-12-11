@@ -1,4 +1,4 @@
-import { buildPayload, checkDue, cleanPhone, DraftError, draftTotal, emptyDraft, halfAdvance, looksDuplicate, makeRequestKey, orderLabel, paidAmount } from '../src/orders/draft';
+import { buildPayload, checkDue, cleanPhone, DraftError, draftTotal, emptyDraft, halfAdvance, looksDuplicate, makeRequestKey, orderLabel, paidAmount, quickHours } from '../src/orders/draft';
 import type { OrderDraft } from '../src/orders/draft';
 import { cents, dayInZone, zonedParts } from '../src/format';
 import { normalizeName } from '../src/sync/cache';
@@ -8,13 +8,14 @@ const TZ = 'America/Monterrey';
 const NOW = new Date('2026-12-09T16:00:00Z');
 const CATALOG = [{ id: 3, name: 'Ajuste de cintura', active: 1 }];
 
+const line = (description: string, quantity: string, price: string, notes = '') => ({ description, quantity, price, notes });
+
 function draft(over: Partial<OrderDraft> = {}): OrderDraft {
   return {
     ...emptyDraft('2026-12-09'),
     clientName: 'Clienta Ficticia',
     clientPhone: '81 0000 0001',
-    measurements: 'Cintura: 70 cm',
-    lines: [{ description: 'Ajuste de cintura', quantity: '1', price: '450' }],
+    lines: [line('Ajuste de cintura', '1', '450')],
     advance: '200',
     dueDay: '2026-12-11',
     dueTime: '12:00',
@@ -44,7 +45,7 @@ describe('importes', () => {
     expect(cents('')).toBeNull();
   });
   it('suma el total y lo cobrado', () => {
-    const d = draft({ lines: [{ description: 'A', quantity: '2', price: '100.50' }, { description: 'B', quantity: '1', price: '50' }] });
+    const d = draft({ lines: [line('A', '2', '100.50'), line('B', '1', '50')] });
     expect(draftTotal(d)).toBe(25100);
     expect(paidAmount({ ...d, kind: 'complete' })).toBe(25100);
     expect(paidAmount({ ...d, kind: 'advance', advance: '100' })).toBe(10000);
@@ -54,36 +55,38 @@ describe('importes', () => {
 
 describe('fecha de entrega (horario del taller)', () => {
   it('acepta lunes a viernes de 9 a 19 y sábado de 9 a 15', () => {
-    expect(checkDue('2026-12-11', '12:00', NOW, TZ, false)).toBe('2026-12-11T12:00');
-    expect(checkDue('2026-12-11', '19:00', NOW, TZ, false)).toBe('2026-12-11T19:00');
-    expect(checkDue('2026-12-12', '15:00', NOW, TZ, false)).toBe('2026-12-12T15:00');
+    expect(checkDue('2026-12-11', '12:00', NOW, TZ)).toBe('2026-12-11T12:00');
+    expect(checkDue('2026-12-11', '19:00', NOW, TZ)).toBe('2026-12-11T19:00');
+    expect(checkDue('2026-12-12', '15:00', NOW, TZ)).toBe('2026-12-12T15:00');
   });
   it('rechaza fuera de horario, domingo y fechas pasadas', () => {
-    expect(() => checkDue('2026-12-11', '19:30', NOW, TZ, false)).toThrow(/fuera del horario/);
-    expect(() => checkDue('2026-12-11', '08:30', NOW, TZ, false)).toThrow(/fuera del horario/);
-    expect(() => checkDue('2026-12-12', '16:00', NOW, TZ, false)).toThrow(/fuera del horario/); // sábado
-    expect(() => checkDue('2026-12-13', '12:00', NOW, TZ, false)).toThrow(/fuera del horario/); // domingo
-    expect(() => checkDue('2026-12-09', '09:30', NOW, TZ, false)).toThrow(/ya pasó/);
-    expect(() => checkDue('2026-12-08', '12:00', NOW, TZ, true)).toThrow(/ya pasó/); // el motivo no borra el pasado
-  });
-  it('con motivo se permite una excepción', () => {
-    expect(checkDue('2026-12-13', '12:00', NOW, TZ, true)).toBe('2026-12-13T12:00');
+    expect(() => checkDue('2026-12-11', '19:30', NOW, TZ)).toThrow(/fuera del horario/);
+    expect(() => checkDue('2026-12-11', '08:30', NOW, TZ)).toThrow(/fuera del horario/);
+    expect(() => checkDue('2026-12-12', '16:00', NOW, TZ)).toThrow(/fuera del horario/); // sábado
+    expect(() => checkDue('2026-12-13', '12:00', NOW, TZ)).toThrow(/fuera del horario/); // domingo
+    expect(() => checkDue('2026-12-09', '09:30', NOW, TZ)).toThrow(/ya pasó/);
   });
   it('pide fecha y hora', () => {
-    expect(() => checkDue('2026-12-11', '', NOW, TZ, false)).toThrow(DraftError);
+    expect(() => checkDue('2026-12-11', '', NOW, TZ)).toThrow(DraftError);
+  });
+  it('las horas rápidas caben en el horario de ese día', () => {
+    expect(quickHours('2026-12-11')).toEqual(['10:00', '12:00', '14:00', '17:00']); // viernes
+    expect(quickHours('2026-12-12')).toEqual(['10:00', '12:00', '14:00']); // sábado cierra a las 15:00
+    for (const hour of [...quickHours('2026-12-11')]) expect(checkDue('2026-12-11', hour, NOW, TZ)).toBe(`2026-12-11T${hour}`);
+    for (const hour of quickHours('2026-12-12')) expect(checkDue('2026-12-12', hour, NOW, TZ)).toBe(`2026-12-12T${hour}`);
   });
 });
 
 describe('cuerpo del pedido', () => {
-  it('arma el pedido de una clienta nueva con medidas y anticipo', () => {
-    expect(build(draft({ locationId: 1, notes: ' Urgente ' }))).toEqual({
-      client: { id: null, name: 'Clienta Ficticia', phone: '8100000001', confirm_new: false, measurements: 'Cintura: 70 cm' },
-      items: [{ description: 'Ajuste de cintura', quantity: 1, unit_minor: 45000, catalog_id: 3 }],
+  it('arma el pedido de una clienta nueva con la nota de medidas en el servicio y anticipo', () => {
+    expect(build(draft({ lines: [line('Ajuste de cintura', '1', '450', ' Cintura: 70 cm ')], notes: ' Urgente ' }))).toEqual({
+      client: { id: null, name: 'Clienta Ficticia', phone: '8100000001', confirm_new: false },
+      items: [{ description: 'Ajuste de cintura', quantity: 1, unit_minor: 45000, catalog_id: 3, notes: 'Cintura: 70 cm' }],
       garments: ['Prenda 1'],
       due_local: '2026-12-11T12:00',
       notes: 'Urgente',
       schedule_reason: '',
-      location_id: 1,
+      location_id: null, // la ubicación se asigna después, en el detalle
       payment: { kind: 'advance', method: 'cash', amount_minor: 20000 },
       request_key: 'nc-clave-de-prueba-0001',
     });
@@ -93,10 +96,10 @@ describe('cuerpo del pedido', () => {
     expect(payload.client).toEqual({ id: 7, name: 'Clienta Ficticia', phone: '8100000001', confirm_new: false });
     expect('measurements' in payload.client).toBe(false);
   });
-  it('servicios fuera del catálogo van sin catalog_id y las prendas se completan', () => {
-    const payload = build(draft({ lines: [{ description: 'Bordado especial', quantity: '2', price: '99' }], garmentCount: '2', garments: 'Vestido rojo', advance: '50' }));
+  it('servicios fuera del catálogo van sin catalog_id y las prendas se numeran', () => {
+    const payload = build(draft({ lines: [line('Bordado especial', '2', '99')], garmentCount: '2', advance: '50' }));
     expect(payload.items[0].catalog_id).toBeNull();
-    expect(payload.garments).toEqual(['Vestido rojo', 'Prenda 2']);
+    expect(payload.garments).toEqual(['Prenda 1', 'Prenda 2']);
   });
   it('pago completo cobra el total y pendiente cobra cero', () => {
     expect(build(draft({ kind: 'complete' })).payment.amount_minor).toBe(45000);
@@ -105,19 +108,37 @@ describe('cuerpo del pedido', () => {
   it('valida lo mismo que el servidor', () => {
     fails(draft({ clientName: '  ' }), /nombre/);
     fails(draft({ clientPhone: '123' }), /10 dígitos/);
-    fails(draft({ lines: [{ description: '', quantity: '1', price: '10' }] }), /descripción/);
-    fails(draft({ lines: [{ description: 'X', quantity: '0', price: '10' }] }), /cantidad/);
-    fails(draft({ lines: [{ description: 'X', quantity: '101', price: '10' }] }), /cantidad/);
-    fails(draft({ lines: [{ description: 'X', quantity: '1', price: '10.999' }] }), /precio/);
-    fails(draft({ lines: [{ description: 'X', quantity: '1', price: '0' }] }), /total/);
+    fails(draft({ lines: [line('', '1', '10')] }), /descripción/);
+    fails(draft({ lines: [line('X', '0', '10')] }), /cantidad/);
+    fails(draft({ lines: [line('X', '101', '10')] }), /cantidad/);
+    fails(draft({ lines: [line('X', '1', '10.999')] }), /precio/);
+    fails(draft({ lines: [line('X', '1', '0')] }), /total/);
+    fails(draft({ lines: [line('X', '1', '10', 'x'.repeat(501))] }), /nota interna/);
     fails(draft({ advance: '0' }), /anticipo/);
     fails(draft({ advance: '450' }), /anticipo/); // todo el total es "Pago completo"
     fails(draft({ advance: '500' }), /anticipo/);
     fails(draft({ garmentCount: '0' }), /prendas/);
-    fails(draft({ garmentCount: '1', garments: 'A\nB' }), /prendas/);
+    fails(draft({ garmentCount: '101' }), /prendas/);
     fails(draft({ dueTime: '' }), /fecha y la hora/);
     fails(draft({ dueTime: '22:00' }), /fuera del horario/);
-    fails(draft({ measurements: 'x'.repeat(1201) }), /medidas/);
+  });
+  it('cada error dice en qué apartado está, para llevar la pantalla ahí', () => {
+    const field = (d: OrderDraft) => {
+      try {
+        build(d);
+      } catch (e) {
+        return (e as DraftError).field;
+      }
+      return null;
+    };
+    expect(field(draft({ clientName: '' }))).toBe('client');
+    expect(field(draft({ clientPhone: '81' }))).toBe('phone');
+    expect(field(draft({ lines: [line('', '1', '10')] }))).toBe('services');
+    expect(field(draft({ advance: '0' }))).toBe('payment');
+    expect(field(draft({ dueTime: '' }))).toBe('due');
+    expect(field(draft({ garmentCount: '' }))).toBe('garments');
+    expect(field(draft({ notes: 'x'.repeat(1001) }))).toBe('notes');
+    expect(field(draft())).toBeNull();
   });
   it('la etiqueta de la cola muestra clienta y total', () => {
     expect(orderLabel(build(draft()))).toBe('Clienta Ficticia · $450.00');
@@ -148,7 +169,7 @@ describe('clientas', () => {
 });
 
 describe('ayuda 50 %', () => {
-  const lines = (price: string, quantity = '1') => ({ ...emptyDraft('2026-12-09'), lines: [{ description: 'Bastilla', quantity, price }] });
+  const lines = (price: string, quantity = '1') => ({ ...emptyDraft('2026-12-09'), lines: [line('Bastilla', quantity, price)] });
   it('da la mitad del total en pesos', () => {
     expect(halfAdvance(lines('300'))).toBe('150');
     expect(halfAdvance(lines('451'))).toBe('225.50');

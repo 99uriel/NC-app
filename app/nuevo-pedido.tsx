@@ -1,6 +1,7 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { CalendarDays, Clock } from 'lucide-react-native';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
@@ -14,14 +15,17 @@ import {
   DraftError,
   draftTotal,
   emptyDraft,
+  emptyLine,
   halfAdvance,
   looksDuplicate,
   makeRequestKey,
   orderLabel,
+  quickHours,
 } from '../src/orders/draft';
-import type { OrderDraft } from '../src/orders/draft';
+import type { DraftField, OrderDraft } from '../src/orders/draft';
 import { knownClients, normalizeName, readConfig, saveClients, searchClientsCache } from '../src/sync/cache';
 import { enqueueOrder } from '../src/sync/outbox';
+import { colors } from '../src/theme/colors';
 
 const PAYMENT_KINDS = [
   ['complete', 'Pago completo'],
@@ -34,14 +38,37 @@ const METHODS = [
   ['transfer', 'Transferencia'],
 ] as const;
 
-function Label({ children }: { children: ReactNode }) {
-  return <Text className="mb-1 mt-4 text-sm font-semibold text-cafe">{children}</Text>;
+// Un apartado del formulario. Si tiene el error, lleva (!) en rojo y el texto del problema.
+function Section({
+  title,
+  field,
+  problem,
+  onY,
+  children,
+}: {
+  title: string;
+  field: DraftField;
+  problem: { field: DraftField; message: string } | null;
+  onY: (field: DraftField, y: number) => void;
+  children: ReactNode;
+}) {
+  const error = problem?.field === field ? problem.message : undefined;
+  return (
+    <View onLayout={(e) => onY(field, e.nativeEvent.layout.y)}>
+      <Text className="mb-1 mt-4 text-sm font-semibold text-cafe">
+        {title}
+        {error ? <Text className="text-red-700"> (!)</Text> : null}
+      </Text>
+      {children}
+      {error ? <Text className="mt-1 text-sm text-red-800">{error}</Text> : null}
+    </View>
+  );
 }
 
-function Input(props: React.ComponentProps<typeof TextInput>) {
+function Input({ invalid = false, ...props }: React.ComponentProps<typeof TextInput> & { invalid?: boolean }) {
   return (
     <TextInput
-      className="rounded-lg border border-dorado bg-crema px-3 py-2.5 text-cafe"
+      className={`rounded-lg border bg-crema px-3 py-2.5 text-cafe ${invalid ? 'border-red-700' : 'border-dorado'}`}
       placeholderTextColor="#392B2480"
       autoCorrect={false}
       {...props}
@@ -63,11 +90,18 @@ export default function NuevoPedidoScreen() {
   const today = day ?? dayInZone(new Date(), timezone);
   const [draft, setDraft] = useState<OrderDraft>(() => emptyDraft(today));
   const [requestKey] = useState(() => makeRequestKey());
+  const [problem, setProblem] = useState<{ field: DraftField; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const set = (patch: Partial<OrderDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const scroll = useRef<ScrollView>(null);
+  const spots = useRef<Partial<Record<DraftField, number>>>({});
+  // Al corregir algo se quita el aviso.
+  const set = (patch: Partial<OrderDraft>) => {
+    setProblem(null);
+    setDraft((d) => ({ ...d, ...patch }));
+  };
 
-  // Ubicaciones y servicios: de la PC o, sin conexión, de la última copia.
+  // Servicios: de la PC o, sin conexión, de la última copia.
   const { data: config } = useLoad(() => read((c) => c.config(), (d) => readConfig(d)), 'config');
   const { data: known } = useLoad(async () => (db ? knownClients(db) : []), 'known');
 
@@ -104,18 +138,23 @@ export default function NuevoPedidoScreen() {
   );
   const total = draftTotal(draft);
   const catalog = (config?.catalog ?? []).filter((entry) => entry.active);
-  const locations = (config?.locations ?? []).filter((entry) => entry.active);
+  const hours = quickHours(draft.dueDay);
+  const otherHour = draft.dueTime !== '' && !hours.includes(draft.dueTime);
+
+  // Cada apartado avisa dónde quedó, para poder llevar la pantalla hasta él; y recibe el error.
+  const remember = (field: DraftField, y: number) => {
+    spots.current[field] = y;
+  };
 
   const setLine = (index: number, patch: Partial<OrderDraft['lines'][number]>) =>
-    setDraft((d) => ({ ...d, lines: d.lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) }));
+    set({ lines: draft.lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) });
 
-  const addService = (description: string) =>
-    setDraft((d) => {
-      const line = { description, quantity: '1', price: '' };
-      // El primer renglón vacío se reutiliza.
-      if (d.lines.length === 1 && !d.lines[0].description.trim() && !d.lines[0].price.trim()) return { ...d, lines: [line] };
-      return { ...d, lines: [...d.lines, line] };
-    });
+  // Servicio predictivo: con 2 letras o más sugiere los del catálogo que las contienen.
+  const suggestions = (text: string) => {
+    const needle = normalizeName(text);
+    if (needle.length < 2 || catalog.some((entry) => entry.name === text)) return [];
+    return catalog.filter((entry) => normalizeName(entry.name).includes(needle)).slice(0, 6);
+  };
 
   // Calendario y reloj del teléfono. Se leen con la hora local del celular.
   const pick = (mode: 'date' | 'time') =>
@@ -132,13 +171,19 @@ export default function NuevoPedidoScreen() {
       },
     });
 
+  // Lleva la pantalla al apartado con el problema.
+  const fail = (field: DraftField, message: string) => {
+    setProblem({ field, message });
+    scroll.current?.scrollTo({ y: Math.max(0, (spots.current[field] ?? 0) - 12), animated: true });
+  };
+
   async function save() {
     if (!db || !user) return;
     setBusy(true);
     setError(null);
     try {
       if (duplicate && !draft.confirmNew) {
-        throw new DraftError('Esta clienta parece registrada. Elígela de la lista o marca "Es otra clienta".');
+        throw new DraftError('Esta clienta parece registrada. Elígela de la lista o marca "Es otra clienta".', 'client');
       }
       const payload = buildPayload(draft, { catalog: config?.catalog ?? [], now: new Date(), timezone, requestKey });
       await enqueueOrder(db, user.id, payload, orderLabel(payload), new Date().toISOString());
@@ -146,7 +191,8 @@ export default function NuevoPedidoScreen() {
       void syncNow(false);
       router.replace('/pendientes');
     } catch (e) {
-      setError(e instanceof DraftError ? e.message : errorText(e));
+      if (e instanceof DraftError && e.field) fail(e.field, e.message);
+      else setError(e instanceof DraftError ? e.message : errorText(e));
       setBusy(false);
     }
   }
@@ -155,209 +201,220 @@ export default function NuevoPedidoScreen() {
     <Screen bottom>
       <ScreenHeader title="Nuevo pedido" subtitle="Se guarda en el celular y se envía a la PC al sincronizar." back />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerClassName="px-5 pb-16" keyboardShouldPersistTaps="handled">
-          <Label>Clienta</Label>
-          {draft.clientId !== null ? (
-            <Card>
-              <Text className="text-base font-semibold text-cafe">{draft.clientName}</Text>
-              <Text className="text-sm text-cafe/70">{draft.clientPhone}</Text>
-              <View className="mt-2">
-                <SmallButton label="Cambiar clienta" onPress={() => set({ clientId: null, clientName: '', clientPhone: '' })} />
-              </View>
-            </Card>
-          ) : (
-            <>
-              <Input
-                accessibilityLabel="Nombre de la clienta"
-                value={draft.clientName}
-                onChangeText={(clientName) => set({ clientName, confirmNew: false })}
-                placeholder="Buscar o escribir nombre"
-                maxLength={120}
-              />
-              {(hits ?? []).map((hit) => (
-                <Pressable
-                  key={hit.id}
-                  onPress={() => set({ clientId: hit.id, clientName: hit.name, clientPhone: hit.phone, confirmNew: false })}
-                  className="mt-2 rounded-lg border border-dorado/60 bg-crema px-3 py-2">
-                  <Text className="text-sm text-cafe">
-                    {hit.name} · {hit.phone}
-                  </Text>
-                </Pressable>
-              ))}
-              <View className="mt-2">
-                <Input
-                  accessibilityLabel="Celular de la clienta"
-                  value={draft.clientPhone}
-                  onChangeText={(clientPhone) => set({ clientPhone, confirmNew: false })}
-                  placeholder="Celular (10 dígitos)"
-                  keyboardType="phone-pad"
-                  maxLength={20}
-                />
-              </View>
-              {duplicate ? (
-                <View className="mt-2 rounded-lg border border-amber-700/50 bg-amber-50 p-3">
-                  <Text className="text-sm text-amber-900">
-                    Parece que esta clienta ya está registrada (mismo nombre o celular). Elígela de la lista o, si es otra
-                    persona, márcalo.
-                  </Text>
-                  <View className="mt-2 flex-row">
-                    <Chip label="Es otra clienta" active={draft.confirmNew} onPress={() => set({ confirmNew: !draft.confirmNew })} />
-                  </View>
+        <ScrollView ref={scroll} contentContainerClassName="px-5 pb-16" keyboardShouldPersistTaps="handled">
+          <Section title="Clienta" field="client" problem={problem} onY={remember}>
+            {draft.clientId !== null ? (
+              <Card>
+                <Text className="text-base font-semibold text-cafe">{draft.clientName}</Text>
+                <Text className="text-sm text-cafe/70">{draft.clientPhone}</Text>
+                <View className="mt-2">
+                  <SmallButton label="Cambiar clienta" onPress={() => set({ clientId: null, clientName: '', clientPhone: '' })} />
                 </View>
-              ) : null}
-              <Label>Medidas</Label>
-              <Input
-                accessibilityLabel="Medidas"
-                value={draft.measurements}
-                onChangeText={(measurements) => set({ measurements })}
-                placeholder="Cintura, cadera, largo…"
-                multiline
-                maxLength={1200}
-              />
-            </>
-          )}
+              </Card>
+            ) : (
+              <>
+                <Input
+                  accessibilityLabel="Nombre de la clienta"
+                  invalid={problem?.field === 'client'}
+                  value={draft.clientName}
+                  onChangeText={(clientName) => set({ clientName, confirmNew: false })}
+                  placeholder="Buscar o escribir nombre"
+                  maxLength={120}
+                />
+                {(hits ?? []).map((hit) => (
+                  <Pressable
+                    key={hit.id}
+                    onPress={() => set({ clientId: hit.id, clientName: hit.name, clientPhone: hit.phone, confirmNew: false })}
+                    className="mt-2 rounded-lg border border-dorado/60 bg-crema px-3 py-2">
+                    <Text className="text-sm text-cafe">
+                      {hit.name} · {hit.phone}
+                    </Text>
+                  </Pressable>
+                ))}
+                {duplicate ? (
+                  <View className="mt-2 rounded-lg border border-amber-700/50 bg-amber-50 p-3">
+                    <Text className="text-sm text-amber-900">
+                      Parece que esta clienta ya está registrada (mismo nombre o celular). Elígela de la lista o, si es otra
+                      persona, márcalo.
+                    </Text>
+                    <View className="mt-2 flex-row">
+                      <Chip label="Es otra clienta" active={draft.confirmNew} onPress={() => set({ confirmNew: !draft.confirmNew })} />
+                    </View>
+                  </View>
+                ) : null}
+              </>
+            )}
+          </Section>
 
-          <Label>Servicios</Label>
-          {catalog.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-2" keyboardShouldPersistTaps="handled">
-              {catalog.map((entry) => (
-                <Chip key={entry.id} label={`+ ${entry.name}`} active={false} onPress={() => addService(entry.name)} />
-              ))}
-            </ScrollView>
-          ) : null}
-          {draft.lines.map((line, index) => (
-            <View key={index} className="mb-2 rounded-lg border border-dorado/60 p-2">
-              <Input
-                accessibilityLabel={`Servicio ${index + 1}`}
-                value={line.description}
-                onChangeText={(description) => setLine(index, { description })}
-                placeholder="Descripción del servicio"
-                maxLength={160}
-              />
-              <View className="mt-2 flex-row gap-2">
-                <View className="w-20">
-                  <Input
-                    accessibilityLabel={`Cantidad ${index + 1}`}
-                    value={line.quantity}
-                    onChangeText={(quantity) => setLine(index, { quantity })}
-                    keyboardType="number-pad"
-                    maxLength={3}
-                  />
+          {draft.clientId === null ? (
+            <Section title="Celular" field="phone" problem={problem} onY={remember}>
+              {/* Solo México: la PC guarda 10 dígitos. */}
+              <View className="flex-row gap-2">
+                <View className="justify-center rounded-lg border border-dorado bg-crema px-3">
+                  <Text className="text-cafe">+52 México</Text>
                 </View>
                 <View className="flex-1">
                   <Input
-                    accessibilityLabel={`Precio ${index + 1}`}
-                    value={line.price}
-                    onChangeText={(price) => setLine(index, { price })}
-                    placeholder="Precio en pesos"
+                    accessibilityLabel="Celular de la clienta"
+                    invalid={problem?.field === 'phone'}
+                    value={draft.clientPhone}
+                    onChangeText={(value) => set({ clientPhone: value.replace(/\D/g, '').slice(0, 10), confirmNew: false })}
+                    placeholder="10 dígitos"
+                    keyboardType="number-pad"
+                    maxLength={10}
+                  />
+                </View>
+              </View>
+              <Text className="mt-1 text-right text-xs text-cafe/60">{draft.clientPhone.length}/10</Text>
+            </Section>
+          ) : null}
+
+          <Section title="Servicios" field="services" problem={problem} onY={remember}>
+            {draft.lines.map((line, index) => (
+              <View key={index} className="mb-2 rounded-lg border border-dorado/60 p-2">
+                <Input
+                  accessibilityLabel={`Servicio ${index + 1}`}
+                  value={line.description}
+                  onChangeText={(description) => setLine(index, { description })}
+                  placeholder="Escribe el servicio: basti…"
+                  maxLength={160}
+                />
+                {suggestions(line.description).map((entry) => (
+                  <Pressable
+                    key={entry.id}
+                    onPress={() => setLine(index, { description: entry.name })}
+                    className="mt-1 rounded-lg bg-crema px-3 py-2 active:opacity-70">
+                    <Text className="text-sm text-cafe">{entry.name}</Text>
+                  </Pressable>
+                ))}
+                <View className="mt-2 flex-row gap-2">
+                  <View className="w-20">
+                    <Input
+                      accessibilityLabel={`Cantidad ${index + 1}`}
+                      value={line.quantity}
+                      onChangeText={(quantity) => setLine(index, { quantity })}
+                      keyboardType="number-pad"
+                      maxLength={3}
+                    />
+                  </View>
+                  <View className="flex-1">
+                    <Input
+                      accessibilityLabel={`Precio ${index + 1}`}
+                      value={line.price}
+                      onChangeText={(price) => setLine(index, { price })}
+                      placeholder="Precio en pesos"
+                      keyboardType="decimal-pad"
+                      maxLength={12}
+                    />
+                  </View>
+                </View>
+                <View className="mt-2">
+                  <Input
+                    accessibilityLabel={`Nota ${index + 1}`}
+                    value={line.notes}
+                    onChangeText={(notes) => setLine(index, { notes })}
+                    placeholder="Nota interna: medidas, detalles (opcional)"
+                    multiline
+                    maxLength={500}
+                  />
+                </View>
+                {draft.lines.length > 1 ? (
+                  <Pressable onPress={() => set({ lines: draft.lines.filter((_, i) => i !== index) })} className="mt-1 self-end">
+                    <Text className="text-sm text-red-800">Quitar</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+            <SmallButton label="Agregar servicio" onPress={() => set({ lines: [...draft.lines, emptyLine()] })} />
+            <Text className="mt-2 text-right text-lg font-semibold text-cafe">Total: {money(total)}</Text>
+          </Section>
+
+          <Section title="Pago" field="payment" problem={problem} onY={remember}>
+            <View className="flex-row flex-wrap gap-y-2">
+              {PAYMENT_KINDS.map(([key, label]) => (
+                <Chip key={key} label={label} active={draft.kind === key} onPress={() => set({ kind: key })} />
+              ))}
+            </View>
+            {draft.kind !== 'pending' ? (
+              <View className="mt-2 flex-row">
+                {METHODS.map(([key, label]) => (
+                  <Chip key={key} label={label} active={draft.method === key} onPress={() => set({ method: key })} />
+                ))}
+              </View>
+            ) : null}
+            {draft.kind === 'advance' ? (
+              <View className="mt-2 flex-row items-center gap-2">
+                <View className="flex-1">
+                  <Input
+                    accessibilityLabel="Anticipo"
+                    invalid={problem?.field === 'payment'}
+                    value={draft.advance}
+                    onChangeText={(advance) => set({ advance })}
+                    placeholder="Anticipo en pesos"
                     keyboardType="decimal-pad"
                     maxLength={12}
                   />
                 </View>
+                <SmallButton label="50 %" onPress={() => set({ advance: halfAdvance(draft) })} />
               </View>
-              {draft.lines.length > 1 ? (
-                <Pressable onPress={() => setDraft((d) => ({ ...d, lines: d.lines.filter((_, i) => i !== index) }))} className="mt-1 self-end">
-                  <Text className="text-sm text-red-800">Quitar</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ))}
-          <SmallButton label="Agregar servicio" onPress={() => addService('')} />
-          <Text className="mt-2 text-right text-lg font-semibold text-cafe">Total: {money(total)}</Text>
+            ) : null}
+          </Section>
 
-          <Label>Pago</Label>
-          <View className="flex-row flex-wrap gap-y-2">
-            {PAYMENT_KINDS.map(([key, label]) => (
-              <Chip key={key} label={label} active={draft.kind === key} onPress={() => set({ kind: key })} />
-            ))}
-          </View>
-          {draft.kind !== 'pending' ? (
-            <View className="mt-2 flex-row">
-              {METHODS.map(([key, label]) => (
-                <Chip key={key} label={label} active={draft.method === key} onPress={() => set({ method: key })} />
+          <Section title="Entrega" field="due" problem={problem} onY={remember}>
+            <Text className="mb-1 text-xs text-cafe/70">Día</Text>
+            <View className="mb-2 flex-row">
+              {(
+                [
+                  [0, 'Hoy'],
+                  [1, 'Mañana'],
+                  [2, 'Pasado mañana'],
+                ] as const
+              ).map(([offset, label]) => (
+                <Chip key={offset} label={label} active={draft.dueDay === addDays(today, offset)} onPress={() => set({ dueDay: addDays(today, offset) })} />
               ))}
             </View>
-          ) : null}
-          {draft.kind === 'advance' ? (
-            <View className="mt-2 flex-row items-center gap-2">
-              <View className="flex-1">
-                <Input
-                  accessibilityLabel="Anticipo"
-                  value={draft.advance}
-                  onChangeText={(advance) => set({ advance })}
-                  placeholder="Anticipo en pesos"
-                  keyboardType="decimal-pad"
-                  maxLength={12}
-                />
-              </View>
-              <SmallButton label="50 %" onPress={() => set({ advance: halfAdvance(draft) })} />
-            </View>
-          ) : null}
-
-          <Label>Entrega</Label>
-          <View className="mb-2 flex-row">
-            {(
-              [
-                [0, 'Hoy'],
-                [1, 'Mañana'],
-                [2, 'Pasado mañana'],
-              ] as const
-            ).map(([offset, label]) => (
-              <Chip key={offset} label={label} active={draft.dueDay === addDays(today, offset)} onPress={() => set({ dueDay: addDays(today, offset) })} />
-            ))}
-          </View>
-          <View className="flex-row gap-2">
             <Pressable
               onPress={() => pick('date')}
               accessibilityLabel="Día de entrega"
-              className="flex-1 rounded-lg border border-dorado bg-crema px-3 py-2.5">
-              <Text className="text-cafe">{longDay(draft.dueDay)}</Text>
+              className="flex-row items-center gap-2 rounded-lg border border-dorado bg-crema px-3 py-2.5">
+              <CalendarDays color={colors.cafe} size={18} strokeWidth={1.75} />
+              <Text className="flex-1 text-cafe">{longDay(draft.dueDay)}</Text>
+              <Text className="text-xs text-cafe/60">Calendario</Text>
             </Pressable>
-            <Pressable
-              onPress={() => pick('time')}
-              accessibilityLabel="Hora de entrega"
-              className="w-28 rounded-lg border border-dorado bg-crema px-3 py-2.5">
-              <Text className={draft.dueTime ? 'text-cafe' : 'text-cafe/50'}>{draft.dueTime || 'Elegir hora'}</Text>
-            </Pressable>
-          </View>
-          <Text className="mt-1 text-xs text-cafe/60">Horario: lun–vie 9:00–19:00, sáb 9:00–15:00, domingo cerrado.</Text>
-          <Label>Motivo de horario especial (solo fuera de horario)</Label>
-          <Input
-            accessibilityLabel="Motivo de horario especial"
-            value={draft.scheduleReason}
-            onChangeText={(scheduleReason) => set({ scheduleReason })}
-            maxLength={300}
-          />
 
-          <Label>Ubicación de las prendas</Label>
-          <View className="flex-row flex-wrap gap-y-2">
-            <Chip label="Sin asignar" active={draft.locationId === null} onPress={() => set({ locationId: null })} />
-            {locations.map((place) => (
-              <Chip key={place.id} label={place.label} active={draft.locationId === place.id} onPress={() => set({ locationId: place.id })} />
-            ))}
-          </View>
+            <Text className="mb-1 mt-3 text-xs text-cafe/70">Hora</Text>
+            <View className="flex-row flex-wrap gap-y-2">
+              {hours.map((hour) => (
+                <Chip key={hour} label={hour} active={draft.dueTime === hour} onPress={() => set({ dueTime: hour })} />
+              ))}
+              <Pressable
+                onPress={() => pick('time')}
+                accessibilityLabel="Hora de entrega"
+                accessibilityState={{ selected: otherHour }}
+                className={`flex-row items-center gap-1 rounded-full border px-3 py-1.5 ${otherHour ? 'border-cafe bg-cafe' : 'border-dorado bg-crema'}`}>
+                <Clock color={otherHour ? colors.marfil : colors.cafe} size={14} strokeWidth={2} />
+                <Text className={`text-sm ${otherHour ? 'font-semibold text-marfil' : 'text-cafe'}`}>{otherHour ? draft.dueTime : 'Otra hora'}</Text>
+              </Pressable>
+            </View>
+            <Text className="mt-2 text-xs text-cafe/60">Horario: lun–vie 9:00–19:00, sáb 9:00–15:00, domingo cerrado.</Text>
+          </Section>
 
-          <Label>Número de prendas</Label>
-          <View className="w-24">
-            <Input
-              accessibilityLabel="Número de prendas"
-              value={draft.garmentCount}
-              onChangeText={(garmentCount) => set({ garmentCount })}
-              keyboardType="number-pad"
-              maxLength={3}
-            />
-          </View>
-          <Label>Prendas (una por renglón, opcional)</Label>
-          <Input
-            accessibilityLabel="Prendas"
-            value={draft.garments}
-            onChangeText={(garments) => set({ garments })}
-            placeholder="Vestido azul"
-            multiline
-          />
+          <Section title="Número de prendas" field="garments" problem={problem} onY={remember}>
+            <View className="w-24">
+              <Input
+                accessibilityLabel="Número de prendas"
+                invalid={problem?.field === 'garments'}
+                value={draft.garmentCount}
+                onChangeText={(garmentCount) => set({ garmentCount })}
+                keyboardType="number-pad"
+                maxLength={3}
+              />
+            </View>
+          </Section>
 
-          <Label>Notas</Label>
-          <Input accessibilityLabel="Notas" value={draft.notes} onChangeText={(notes) => set({ notes })} multiline maxLength={1000} />
+          <Section title="Notas" field="notes" problem={problem} onY={remember}>
+            <Input accessibilityLabel="Notas" value={draft.notes} onChangeText={(notes) => set({ notes })} multiline maxLength={1000} />
+          </Section>
 
           {error ? <Text className="mt-4 text-sm text-red-800">{error}</Text> : null}
           <Pressable

@@ -54,6 +54,12 @@ export interface OrderList {
   more: boolean;
 }
 
+// GET sales/balances: pedidos no cancelados con saldo, agrupados por clienta.
+export interface Balances {
+  balance_minor: number;
+  clients: { id: number; name: string; balance_minor: number; orders: { id: number; folio: string; balance_minor: number }[] }[];
+}
+
 export interface ReadyOrder {
   id: number;
   folio: string;
@@ -147,7 +153,8 @@ export type PaymentMethod = 'cash' | 'transfer';
 // reconoce un reintento por request_key y por el contenido exacto (hash del JSON).
 export interface NewOrderPayload {
   client: { id: number | null; name: string; phone: string; confirm_new: boolean; measurements?: string };
-  items: { description: string; quantity: number; unit_minor: number; catalog_id: number | null }[];
+  // notes: nota interna del servicio (medidas, detalles), hasta 500 letras.
+  items: { description: string; quantity: number; unit_minor: number; catalog_id: number | null; notes?: string }[];
   garments: string[];
   due_local: string;
   notes: string;

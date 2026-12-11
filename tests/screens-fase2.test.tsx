@@ -134,20 +134,35 @@ afterEach(() => {
 async function fillValidOrder(tree: ReactTestRenderer) {
   await type(tree, 'Nombre de la clienta', 'Clienta Ficticia');
   await type(tree, 'Celular de la clienta', '81 0000 0009');
-  await press(tree, '+ Bastilla');
+  await type(tree, 'Servicio 1', 'basti');
+  await press(tree, 'Bastilla');
   await type(tree, 'Precio 1', '300');
-  await pick(tree, 'Hora de entrega', new Date(2030, 0, 7, 12, 0));
+  await press(tree, '12:00');
 }
 
 describe('Nuevo pedido', () => {
-  it('muestra el catálogo activo, las ubicaciones y el horario', async () => {
+  it('sugiere servicios activos al escribir y muestra el horario, sin medidas, motivo ni ubicación', async () => {
     setup();
-    const text = texts(await render(<NuevoPedidoScreen />));
-    expect(text).toContain('+ Bastilla');
-    expect(text).not.toContain('Servicio retirado');
-    expect(text).toContain('Mesa de práctica');
+    const tree = await render(<NuevoPedidoScreen />);
+    await type(tree, 'Servicio 1', 'basti');
+    expect(texts(tree)).toContain('Bastilla');
+    await type(tree, 'Servicio 1', 'servicio');
+    expect(texts(tree)).not.toContain('Servicio retirado'); // inactivo en la PC
+    const text = texts(tree);
     expect(text).toContain('lunes 7 de enero');
     expect(text).toContain('domingo cerrado');
+    for (const gone of ['Medidas', 'Motivo de horario especial', 'Ubicación de las prendas', 'Mesa de práctica', 'una por renglón']) {
+      expect(text).not.toContain(gone);
+    }
+  });
+
+  it('el celular es de México: solo 10 números', async () => {
+    setup();
+    const tree = await render(<NuevoPedidoScreen />);
+    expect(texts(tree)).toContain('+52 México');
+    await type(tree, 'Celular de la clienta', '(81) 0000-0009 99');
+    expect(fieldValue(tree, 'Celular de la clienta')).toBe('8100000009');
+    expect(texts(tree)).toContain('10/10');
   });
 
   it('la ayuda 50 % llena el anticipo con la mitad del total', async () => {
@@ -163,19 +178,19 @@ describe('Nuevo pedido', () => {
     const state = setup();
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
+    await type(tree, 'Nota 1', 'Largo: 90 cm');
     await press(tree, '50 %');
-    await press(tree, 'Mesa de práctica');
     await press(tree, 'Guardar pedido');
 
     const [item] = await listOutbox(db, 1);
     expect(item.status).toBe('pending');
     expect(item.label).toBe('Clienta Ficticia · $300.00');
     const payload = JSON.parse(item.payload) as NewOrderPayload;
-    expect(payload.client).toEqual({ id: null, name: 'Clienta Ficticia', phone: '8100000009', confirm_new: false, measurements: '' });
-    expect(payload.items).toEqual([{ description: 'Bastilla', quantity: 1, unit_minor: 30000, catalog_id: 3 }]);
+    expect(payload.client).toEqual({ id: null, name: 'Clienta Ficticia', phone: '8100000009', confirm_new: false });
+    expect(payload.items).toEqual([{ description: 'Bastilla', quantity: 1, unit_minor: 30000, catalog_id: 3, notes: 'Largo: 90 cm' }]);
     expect(payload.payment).toEqual({ kind: 'advance', method: 'cash', amount_minor: 15000 });
     expect(payload.due_local).toBe('2030-01-07T12:00');
-    expect(payload.location_id).toBe(7);
+    expect(payload.location_id).toBeNull();
     expect(state.refreshQueue).toHaveBeenCalled();
     expect(state.syncNow).toHaveBeenCalledWith(false);
     expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
@@ -202,21 +217,27 @@ describe('Nuevo pedido', () => {
     const tree = await render(<NuevoPedidoScreen />);
     await press(tree, 'Guardar pedido');
     expect(texts(tree)).toContain('Escribe el nombre de la clienta');
+    expect(texts(tree)).toContain(' (!)');
     expect(await listOutbox(db, 1)).toHaveLength(0);
+    // Al corregir, el aviso se quita.
+    await type(tree, 'Nombre de la clienta', 'Clienta Ficticia');
+    expect(texts(tree)).not.toContain('Escribe el nombre de la clienta');
   });
 
-  it('fuera de horario pide el motivo', async () => {
+  it('otra hora se elige en el reloj; fuera de horario no guarda', async () => {
     setup();
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
     await press(tree, '50 %');
     await pick(tree, 'Hora de entrega', new Date(2030, 0, 7, 20, 0));
+    expect(texts(tree)).toContain('20:00');
     await press(tree, 'Guardar pedido');
     expect(texts(tree)).toContain('fuera del horario');
-    await type(tree, 'Motivo de horario especial', 'Evento de la clienta');
+    expect(await listOutbox(db, 1)).toHaveLength(0);
+    await pick(tree, 'Hora de entrega', new Date(2030, 0, 7, 13, 30));
     await press(tree, 'Guardar pedido');
     const [item] = await listOutbox(db, 1);
-    expect((JSON.parse(item.payload) as NewOrderPayload).schedule_reason).toBe('Evento de la clienta');
+    expect((JSON.parse(item.payload) as NewOrderPayload).due_local).toBe('2030-01-07T13:30');
   });
 
   it('avisa de clienta duplicada y solo guarda si se confirma que es otra', async () => {
@@ -244,9 +265,9 @@ describe('Nuevo pedido', () => {
       await new Promise((resolve) => setTimeout(resolve, 400)); // espera la búsqueda
     });
     await press(tree, 'Clienta Registrada · 8100000002');
-    await press(tree, '+ Bastilla');
+    await type(tree, 'Servicio 1', 'Bastilla');
     await type(tree, 'Precio 1', '300');
-    await pick(tree, 'Hora de entrega', new Date(2030, 0, 7, 12, 0));
+    await press(tree, '12:00');
     await press(tree, 'Pago completo');
     await press(tree, 'Guardar pedido');
     const payload = JSON.parse((await listOutbox(db, 1))[0].payload) as NewOrderPayload;
@@ -267,7 +288,7 @@ async function queue(label: string, key: string) {
     ...emptyDraft(DAY),
     clientName: label,
     clientPhone: '8100000003',
-    lines: [{ description: 'Bastilla', quantity: '1', price: '100' }],
+    lines: [{ description: 'Bastilla', quantity: '1', price: '100', notes: '' }],
     advance: '50',
     dueTime: '12:00',
   };
