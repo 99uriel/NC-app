@@ -71,6 +71,8 @@ Pendiente de comprobar en la PC: la prueba de contrato contra office-8-bit en mo
 
 - **Tablas locales nuevas** fuera del esquema NC: `cache_orders`, `cache_clients`, `cache_config`, `outbox` (además de `local_meta`). **Aprobadas por Uriel** el 10 dic 2026. Están en `src/db/local.ts`.
 - **Sin copia del esquema NC en el celular.** Las 19 tablas de la PC que se creaban vacías (`src/db/schema.ts`) se quitaron porque la app nunca las usó. **Aprobado por Uriel** el 11 dic 2026, tras la auditoría. Los celulares ya instalados las conservan vacías hasta reinstalar; no estorban.
+- **Llave de firma propia** (`plugins/withNcSigning.js`, variable `NC_FIRMA`) y carpeta `D:\NC-certificados` solo para el usuario `pc`, el sistema y los administradores. **Aprobado por Uriel** el 11 dic 2026, tras la revisión de seguridad. El primer cambio a esta llave obliga a desinstalar la app una vez (sincronizar antes). Ver `docs/certificado-nc.md`.
+- **Enlaces externos (`ncapp://...`) siempre abren Inicio** (`app/+native-intent.tsx`), sin respaldo de Google (`allowBackup: false`) y sin permisos de dibujar sobre otras apps ni de almacenamiento. Si algún día hace falta un enlace a una pantalla, se permite a propósito ahí.
 - Dependencias agregadas en fases 0–1 (`react-dom`, `react-native-reanimated`, `react-native-worklets`, herramientas de prueba): ya se informaron antes.
 
 ## Cómo comprobar el proyecto

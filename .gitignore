@@ -11,6 +11,10 @@ dist/
 .env
 *.pem
 *.key
+*.p12
+*.jks
+*.keystore
+firma.properties
 .DS_Store
 
 # Pruebas y generados

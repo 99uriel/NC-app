@@ -20,6 +20,7 @@
       "expo-sqlite",
       "@react-native-community/datetimepicker",
       "./plugins/withNcCertificate",
+      "./plugins/withNcSigning",
       "expo-sharing",
       [
         "expo-font",

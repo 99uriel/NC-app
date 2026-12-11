@@ -51,12 +51,27 @@ En la misma terminal donde compilas (PowerShell):
 ```
 $env:NC_CA_CERT="D:\NC-certificados\nc-ca.pem"
 $env:NC_SERVER_HOST="192.168.1.50"
+$env:NC_FIRMA="D:\NC-certificados\firma.properties"
 npx expo prebuild --platform android
 npx expo run:android --variant release
 ```
 
 Si falta alguna variable, la compilación se detiene con un mensaje claro. Si `NC_CA_CERT` trae una
 clave privada por error, también se detiene.
+
+## Llave de firma de la APK
+
+La APK se firma con la llave propia de NC (`D:\NC-certificados\nc-firma.p12`, creada el
+11 dic 2026, vale hasta 2054). Su contraseña está en `firma.properties`, en la misma carpeta.
+Solo el usuario `pc`, el sistema y los administradores pueden leer esa carpeta.
+
+- Respalda `nc-firma.p12` y `firma.properties` en la misma USB que `nc-ca-clave.pem`.
+- Si se pierde la llave, el celular no acepta la APK nueva como actualización: hay que
+  sincronizar, desinstalar e instalar de nuevo (los datos están en la PC).
+- Si se filtró, crea otra y reinstala igual: con la llave alguien podría hacer una APK falsa
+  que el celular aceptaría como actualización.
+- Para comprobar con qué llave quedó firmada una APK:
+  `apksigner verify --print-certs app-release.apk` debe decir `CN=Nancy Couture`.
 
 ## Prueba en el Motorola
 
