@@ -1,12 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { HandCoins, MapPinOff, PackageCheck, Scissors } from 'lucide-react-native';
+import { HandCoins, MapPinOff, PackageCheck, Scissors, Search } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { useState } from 'react';
-import { FlatList, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
+import { FlatList, LayoutAnimation, Pressable, RefreshControl, TextInput, View } from 'react-native';
 
 import { useAuth } from '../../src/auth/AuthProvider';
 import { OrderCard } from '../../src/components/OrderCard';
-import { Card, Chip, Empty, ErrorBox, Loading, Screen, ScreenHeader } from '../../src/components/ui';
+import { Text } from '../../src/components/Text';
+import { Card, Chip, Empty, ErrorBox, lift, Loading, Screen, ScreenHeader } from '../../src/components/ui';
 import { money } from '../../src/format';
 import { useDebounced, useLoad } from '../../src/hooks/useLoad';
 import { BOARD, DELIVERY_FILTERS, unassignedOrders, unpaidRows, validFilter } from '../../src/orders/filters';
@@ -36,9 +37,10 @@ export default function PedidosScreen() {
   return (
     <Screen>
       <ScreenHeader title="Pedidos" />
-      <View className="px-5">
+      <View className="mx-5 h-12 flex-row items-center rounded-full bg-papel px-5" style={lift}>
+        <Search color={colors.cafe} size={18} strokeWidth={1.9} />
         <TextInput
-          className="rounded-lg border border-dorado bg-crema px-3 py-2.5 text-cafe"
+          className="ml-2.5 flex-1 font-sans text-[15px] text-cafe"
           value={text}
           onChangeText={setText}
           placeholder="Buscar cliente, teléfono o folio..."
@@ -51,18 +53,24 @@ export default function PedidosScreen() {
       </View>
 
       {/* Cuatro recuadros: tocar uno filtra; tocarlo otra vez muestra todos. */}
-      <View className="mt-3 flex-row flex-wrap justify-between px-5">
+      <View className="mt-4 flex-row flex-wrap justify-between px-5">
         {board.map(([key, label]) => {
           const Icon = ICONS[key];
           const active = filter === key;
+          // "Por asignar" lleva borde de hilván: sus prendas todavía no tienen lugar.
+          const look = active ? 'bg-cafe' : key === 'unassigned' ? 'border-[1.5px] border-dashed border-dorado bg-papel' : 'bg-papel';
           return (
             <Pressable
               key={key}
-              onPress={() => setFilter(active ? 'all' : key)}
+              onPress={() => {
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                setFilter(active ? 'all' : key);
+              }}
               accessibilityState={{ selected: active }}
-              className={`mb-2 w-[48.5%] rounded-xl px-3 py-3.5 active:opacity-80 ${active ? 'bg-cafe' : 'border border-dorado bg-crema'}`}>
+              className={`mb-2.5 w-[48.5%] rounded-[26px] px-4 py-4 active:opacity-80 ${look}`}
+              style={active ? { boxShadow: '0px 16px 28px -16px rgba(57, 43, 36, 0.8)' } : lift}>
               <Icon color={active ? colors.dorado : colors.cafe} size={22} strokeWidth={1.75} />
-              <Text className={`mt-2 text-base font-semibold ${active ? 'text-marfil' : 'text-cafe'}`}>{label}</Text>
+              <Text className={`mt-3 text-[15px] font-semibold leading-5 ${active ? 'text-marfil' : 'text-cafe'}`}>{label}</Text>
             </Pressable>
           );
         })}
@@ -146,8 +154,8 @@ function UnpaidList({ query }: { query: string }) {
         <Card onPress={() => router.push(`/pedido/${item.id}`)}>
           <Text className="text-xs text-cafe/60">{item.folio}</Text>
           <View className="mt-1 flex-row items-baseline justify-between">
-            <Text className="flex-1 text-lg font-semibold text-cafe">{item.name}</Text>
-            <Text className="text-lg font-semibold text-vino">{money(item.balance_minor)}</Text>
+            <Text className="flex-1 text-base font-semibold text-cafe">{item.name}</Text>
+            <Text className="font-serif text-2xl text-vino">{money(item.balance_minor)}</Text>
           </View>
         </Card>
       )}

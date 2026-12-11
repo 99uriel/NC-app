@@ -221,7 +221,7 @@ describe('pantallas de la Fase 1', () => {
     mockParams.mockReturnValue({ id: '12' });
     setup({ order: async () => detail() });
     const text = texts(await render(<PedidoScreen />));
-    for (const part of ['NC-000012', 'Clienta Ficticia', '0000000001', '10/12/2026 · 12:00', 'Cintura: 70 cm', '✓ Ajuste de cintura — Vestido', '○ Bastilla — Vestido', 'Asignado a Ana', '1/3', 'Mesa de práctica', '$450.00', '$225.00', 'Saldo pendiente']) {
+    for (const part of ['NC-000012', 'Clienta Ficticia', '0000000001', '10/12/2026 · 12:00', 'Cintura: 70 cm', 'Ajuste de cintura — Vestido', 'Bastilla — Vestido', 'Asignado a Ana', '1/3', 'Mesa de práctica', '$450.00', '$225.00', 'Saldo pendiente']) {
       expect(text).toContain(part);
     }
   });

@@ -1,12 +1,37 @@
 import { useRouter } from 'expo-router';
+import { ChevronLeft } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import type { ViewStyle } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { OrderSummary } from '../api/types';
 import { stageLabel } from '../format';
 import { colors } from '../theme/colors';
+import { Text } from './Text';
+
+// Sombra suave: las tarjetas flotan sobre el marfil en lugar de llevar borde.
+export const lift = { boxShadow: '0px 10px 24px -14px rgba(57, 43, 36, 0.35)' };
+
+// Entra subiendo y aclarándose; `delay` escalona los bloques. Si el celular pide menos movimiento, aparece quieto.
+export function Rise({ delay = 0, style, children }: { delay?: number; style?: ViewStyle; children: ReactNode }) {
+  const [shown] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (!active) return;
+      if (reduce) shown.setValue(1);
+      else Animated.timing(shown, { toValue: 1, duration: 450, delay, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    });
+    return () => {
+      active = false;
+    };
+  }, [shown, delay]);
+  const rise = shown.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
+  return <Animated.View style={[style, { opacity: shown, transform: [{ translateY: rise }] }]}>{children}</Animated.View>;
+}
 
 export function Screen({ children, bottom = false }: { children: ReactNode; bottom?: boolean }) {
   return (
@@ -19,23 +44,33 @@ export function Screen({ children, bottom = false }: { children: ReactNode; bott
 export function ScreenHeader({ title, subtitle, back = false }: { title: string; subtitle?: string; back?: boolean }) {
   const router = useRouter();
   return (
-    <View className="px-5 pb-2 pt-3">
+    <View className="px-5 pb-3 pt-3">
       {back && (
-        <Pressable onPress={() => router.back()} hitSlop={12} className="mb-1 self-start">
-          <Text className="text-base text-cafe/70">‹ Volver</Text>
+        <Pressable
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
+          className="mb-2 h-11 w-11 items-center justify-center rounded-full bg-papel active:opacity-70"
+          style={lift}>
+          <ChevronLeft color={colors.cafe} size={22} strokeWidth={2} />
         </Pressable>
       )}
-      <Text className="text-2xl font-semibold text-cafe">{title}</Text>
-      {subtitle ? <Text className="mt-0.5 text-sm text-cafe/60">{subtitle}</Text> : null}
+      <Text className="font-serif text-[34px] leading-[38px] text-cafe">{title}</Text>
+      {subtitle ? <Text className="mt-0.5 text-sm text-cafe/70">{subtitle}</Text> : null}
     </View>
   );
 }
 
 export function Card({ children, onPress }: { children: ReactNode; onPress?: () => void }) {
-  const style = 'rounded-xl border border-dorado bg-crema p-4';
-  if (!onPress) return <View className={style}>{children}</View>;
+  const style = 'rounded-3xl bg-papel p-4';
+  if (!onPress)
+    return (
+      <View className={style} style={lift}>
+        {children}
+      </View>
+    );
   return (
-    <Pressable onPress={onPress} className={`${style} active:opacity-70`}>
+    <Pressable onPress={onPress} className={`${style} active:opacity-80`} style={lift}>
       {children}
     </Pressable>
   );
@@ -72,7 +107,7 @@ export function MenuRow({
         <Text className="text-base font-semibold text-cafe">{title}</Text>
         {detail ? <Text className="mt-0.5 text-sm text-cafe/60">{detail}</Text> : null}
       </View>
-      {value !== undefined ? <Text className="text-2xl font-semibold text-cafe">{value}</Text> : null}
+      {value !== undefined ? <Text className="font-serif text-3xl text-cafe">{value}</Text> : null}
       {onPress ? <Text className="ml-3 text-xl text-dorado">›</Text> : null}
     </Pressable>
   );
@@ -90,7 +125,7 @@ export function Loading() {
 // la pantalla) el aviso mismo se puede deslizar; dentro de una lista, ya lo hace la lista.
 export function ErrorBox({ message, onRefresh }: { message: string; onRefresh?: () => void }) {
   const box = (
-    <View className="m-5 rounded-xl border border-red-800/40 bg-red-50 p-4">
+    <View className="m-5 rounded-3xl border border-red-800/30 bg-red-50 p-4">
       <Text className="text-sm text-red-900">{message}</Text>
       <Text className="mt-2 text-xs text-red-900/70">Desliza hacia abajo para volver a intentar.</Text>
     </View>
@@ -116,7 +151,7 @@ export function Chip({ label, active, onPress }: { label: string; active: boolea
     <Pressable
       onPress={onPress}
       accessibilityState={{ selected: active }}
-      className={`mr-2 rounded-full border px-3 py-1.5 ${active ? 'border-cafe bg-cafe' : 'border-dorado bg-crema'}`}>
+      className={`mr-2 rounded-full border px-3.5 py-2 ${active ? 'border-cafe bg-cafe' : 'border-dorado/60 bg-papel'}`}>
       <Text className={`text-sm ${active ? 'font-semibold text-marfil' : 'text-cafe'}`}>{label}</Text>
     </Pressable>
   );

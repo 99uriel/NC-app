@@ -1,7 +1,8 @@
 import * as Sharing from 'expo-sharing';
 import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Text } from '../../src/components/Text';
 import QRCode from 'react-native-qrcode-svg';
 import { captureRef } from 'react-native-view-shot';
 
@@ -72,7 +73,7 @@ export default function TicketScreen() {
         <Pressable
           onPress={() => void share()}
           disabled={sharing}
-          className={`items-center rounded-lg py-3 ${sharing ? 'bg-cafe/40' : 'bg-cafe'}`}>
+          className={`items-center rounded-full py-3.5 ${sharing ? 'bg-cafe/40' : 'bg-cafe'}`}>
           <Text className="text-base font-semibold text-marfil">Mandar por WhatsApp</Text>
         </Pressable>
         <Text className="mt-1 text-center text-xs text-cafe/70">
@@ -82,7 +83,7 @@ export default function TicketScreen() {
 
         {/* collapsable={false}: Android necesita la vista real para tomarle la foto. */}
         <View ref={paper} collapsable={false} className="mt-4 rounded-xl border border-dorado px-4 py-5" style={{ backgroundColor: '#FFFDFA' }}>
-          <Text className="text-center text-2xl font-bold italic text-cafe">Nancy Couture</Text>
+          <Text className="text-center font-serif text-3xl italic text-cafe">Nancy Couture</Text>
           <Text className="text-center text-xs tracking-widest text-dorado">DESDE 1996</Text>
           <Text className="mt-3 text-center text-sm font-bold text-cafe">NOTA DE SERVICIO</Text>
           <Text className="text-center text-xs text-cafe/70">
