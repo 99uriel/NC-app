@@ -2,8 +2,8 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
 import { CalendarDays, PackageCheck, Plus, Scissors } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { useCallback } from 'react';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
@@ -18,25 +18,11 @@ import { canRegisterSale } from '../../src/orders/draft';
 import { nextNavigationToken } from '../../src/orders/filters';
 import { colors } from '../../src/theme/colors';
 
-const AnimatedPath = Animated.createAnimatedComponent(Path);
-
-// Costura dorada del encabezado: al abrir Inicio las puntadas corren un momento y se detienen.
+// Costura dorada del encabezado. Quieta: animarla competía con la sincronización al abrir.
 function Thread() {
-  const [offset] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
-      if (active && !reduce) {
-        Animated.timing(offset, { toValue: -120, duration: 2400, easing: Easing.out(Easing.quad), useNativeDriver: false }).start();
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [offset]);
   return (
     <Svg pointerEvents="none" width="100%" height={170} viewBox="0 0 390 170" preserveAspectRatio="none" style={{ position: 'absolute', top: 40, left: 0 }}>
-      <AnimatedPath
+      <Path
         d="M-10 70 C 90 18, 170 128, 260 64 S 380 18, 410 48"
         fill="none"
         stroke={colors.dorado}
@@ -44,7 +30,6 @@ function Thread() {
         strokeWidth={1.5}
         strokeDasharray="7 6"
         strokeLinecap="round"
-        strokeDashoffset={offset}
       />
     </Svg>
   );

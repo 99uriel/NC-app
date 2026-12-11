@@ -66,17 +66,32 @@ describe('bloqueo de la app', () => {
     expect(texts(tree)).toContain('Activa huella, patrón o PIN');
   });
 
-  it('se vuelve a bloquear al mandar la app a segundo plano y pide al volver', async () => {
+  it('tras más de un minuto fuera se vuelve a bloquear y pide la huella al volver', async () => {
     mockLevel.mockResolvedValue(3);
     mockAuthenticate.mockResolvedValue({ success: true });
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
     const tree = await mount();
     expect(tree.toJSON()).toBeNull();
     mockAuthenticate.mockResolvedValue({ success: false });
     await act(async () => appStateListener('background'));
-    expect(texts(tree)).toContain('App bloqueada');
+    clock.mockReturnValue(1_000_000 + 61_000);
     await act(async () => appStateListener('active'));
     expect(mockAuthenticate).toHaveBeenCalledTimes(2);
     expect(texts(tree)).toContain('App bloqueada');
+    clock.mockRestore();
+  });
+
+  it('una salida corta (mandar el ticket por WhatsApp) no vuelve a pedir la huella', async () => {
+    mockLevel.mockResolvedValue(3);
+    mockAuthenticate.mockResolvedValue({ success: true });
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const tree = await mount();
+    await act(async () => appStateListener('background'));
+    clock.mockReturnValue(1_000_000 + 20_000);
+    await act(async () => appStateListener('active'));
+    expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+    expect(tree.toJSON()).toBeNull();
+    clock.mockRestore();
   });
 
   it('mientras se pide la huella, ir a segundo plano no vuelve a bloquear', async () => {

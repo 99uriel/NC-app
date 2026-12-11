@@ -5,12 +5,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, View } from 'react-native';
 import { Text } from '../components/Text';
 
+// Tiempo fuera de la app antes de volver a pedir la huella.
+const AWAY_MS = 60_000;
+
 export function AppLock({ onLogout }: { onLogout: () => void }) {
   const [locked, setLocked] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   // El aviso de huella del sistema manda la app a segundo plano: eso no debe volver a bloquear.
   const asking = useRef(false);
   const lockedRef = useRef(true);
+  const awaySince = useRef<number | null>(null);
 
   const unlock = useCallback(async () => {
     if (asking.current) return;
@@ -40,11 +44,15 @@ export function AppLock({ onLogout }: { onLogout: () => void }) {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'background' && !asking.current) {
+      if (next === 'background' && !asking.current) awaySince.current = Date.now();
+      if (next !== 'active') return;
+      // Una salida corta (mandar el ticket por WhatsApp) no vuelve a pedir la huella.
+      if (awaySince.current !== null && Date.now() - awaySince.current > AWAY_MS) {
         lockedRef.current = true;
         setLocked(true);
       }
-      if (next === 'active' && lockedRef.current) void unlock();
+      awaySince.current = null;
+      if (lockedRef.current) void unlock();
     });
     return () => subscription.remove();
   }, [unlock]);

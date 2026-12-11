@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { FlatList, RefreshControl, View } from 'react-native';
 import { Text } from '../src/components/Text';
 
@@ -11,6 +12,7 @@ const REFRESH_MS = 15000;
 
 export default function ListosScreen() {
   const { read } = useAuth();
+  const router = useRouter();
   const { data, error, loading, refreshing, reload, retry } = useLoad(() => read((c) => c.ready(), (db) => readyFromCache(db)), 'ready', {
     intervalMs: REFRESH_MS,
   });
@@ -27,7 +29,7 @@ export default function ListosScreen() {
           data={data}
           keyExtractor={(order) => String(order.id)}
           renderItem={({ item }) => (
-            <Card>
+            <Card onPress={() => router.push(`/pedido/${item.id}`)}>
               <Text className="text-base font-semibold text-cafe">{item.folio}</Text>
               <Text className="text-sm text-cafe/80">{item.name}</Text>
             </Card>
