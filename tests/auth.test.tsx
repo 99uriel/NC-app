@@ -1,5 +1,6 @@
 // AuthProvider: entrar sin conexión con el último usuario, sincronizar al entrar y cerrar sesión.
 import React from 'react';
+import { AppState } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestRenderer } from 'react-test-renderer';
 
@@ -22,7 +23,6 @@ const mockApi = {
 
 jest.mock('../src/db', () => ({
   openDatabase: async () => mockDb,
-  countTables: async () => 0,
   readServerUrl: async (d: Db) => (await d.first<{ value: string }>("SELECT value FROM local_meta WHERE key = 'server_url'"))?.value ?? null,
   saveServerUrl: async () => {},
 }));
@@ -77,6 +77,30 @@ describe('sesión y sincronización', () => {
     // Intentó sincronizar al entrar y siguió sin conexión.
     expect(mockApi.me.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(state.sync.running).toBe(false);
+  });
+
+  it('al volver a la app al día siguiente, "hoy" ya es el día nuevo', async () => {
+    // Solo se adelanta el reloj (Date); los temporizadores siguen reales.
+    jest.useFakeTimers({
+      doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame',
+        'requestIdleCallback', 'cancelIdleCallback', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval',
+        'setTimeout', 'clearTimeout'],
+    });
+    jest.setSystemTime(new Date('2026-12-11T23:00:00Z')); // 17:00 en Monterrey
+    try {
+      await saveServerUrl(mockDb, 'https://192.168.1.50:8443');
+      await saveLastUser(mockDb, { user: USER, timezone: 'America/Monterrey' });
+      mockApi.me.mockRejectedValue(offlineError());
+      await start();
+      expect(state.day).toBe('2026-12-11');
+      jest.setSystemTime(new Date('2026-12-12T15:00:00Z')); // 9:00 del día siguiente
+      // AppState ya viene simulado: se toma el último aviso que registró la app.
+      const onChange = (AppState.addEventListener as jest.Mock).mock.calls.at(-1)[1] as (next: string) => void;
+      await act(async () => onChange('active'));
+      expect(state.day).toBe('2026-12-12');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('sin usuario guardado y sin conexión pide iniciar sesión', async () => {

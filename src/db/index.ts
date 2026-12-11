@@ -29,12 +29,12 @@ function fromExpo(raw: SQLite.SQLiteDatabase): Db {
   };
 }
 
-// Abre la base del celular y aplica el esquema de NC más las tablas locales.
+// Abre la base del celular y crea sus tablas.
 export async function openDatabase(name: string = DB_NAME): Promise<Db> {
   const db = fromExpo(await SQLite.openDatabaseAsync(name));
   await initSchema(db);
   return db;
 }
 
-export { countTables, readServerUrl, saveServerUrl } from './meta';
+export { readServerUrl, saveServerUrl } from './meta';
 export type { Db } from './types';

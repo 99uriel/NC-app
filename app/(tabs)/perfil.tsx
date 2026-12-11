@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/auth/AuthProvider';
 
 export default function PerfilScreen() {
-  const { user, serverUrl, tableCount, logout } = useAuth();
+  const { user, serverUrl, logout } = useAuth();
   return (
     <SafeAreaView className="flex-1 bg-marfil" edges={['top']}>
       <View className="flex-1 p-6">
@@ -19,10 +19,6 @@ export default function PerfilScreen() {
         <View className="mt-4 rounded-xl border border-dorado bg-crema p-4">
           <Text className="text-sm text-cafe/70">PC</Text>
           <Text className="text-base text-cafe">{serverUrl ?? '—'}</Text>
-          <Text className="mt-3 text-sm text-cafe/70">Base del celular</Text>
-          <Text className="text-base text-cafe">
-            {tableCount === null ? '—' : `${tableCount} tablas de NC, sin datos`}
-          </Text>
         </View>
 
         <Pressable onPress={logout} className="mt-8 items-center rounded-lg border border-cafe py-3">

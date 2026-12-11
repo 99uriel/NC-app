@@ -1,4 +1,4 @@
-// Tablas propias de la APK, fuera del esquema de NC (ese no se toca).
+// Tablas de la APK. Las de la PC no se copian aquí: la app solo usa estas.
 //
 // El servidor no ofrece una descarga completa de sus tablas, así que la copia local guarda las
 // respuestas de la API tal como llegan (copia de consulta) y una cola de envíos (outbox) con

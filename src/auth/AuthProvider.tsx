@@ -6,7 +6,7 @@ import { createClient } from '../api/client';
 import type { NcClient, NcUser } from '../api/client';
 import { ApiError, messageForUser } from '../api/errors';
 import { normalizeServerUrl, ServerUrlError } from '../config/serverUrl';
-import { countTables, openDatabase, readServerUrl, saveServerUrl } from '../db';
+import { openDatabase, readServerUrl, saveServerUrl } from '../db';
 import type { Db } from '../db';
 import { LAST_USER_KEY } from '../db/local';
 import { deleteMeta, readLastSync, readLastUser, saveLastUser } from '../db/meta';
@@ -43,7 +43,6 @@ interface AuthState {
   day: string | null;
   timezone: string | null;
   serverUrl: string | null;
-  tableCount: number | null;
   startupError: string | null;
   // La última llamada a la PC no llegó: se está mostrando la copia local.
   offline: boolean;
@@ -80,7 +79,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [serverUrl, setServerUrl] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
   const [timezone, setTimezone] = useState<string | null>(null);
-  const [tableCount, setTableCount] = useState<number | null>(null);
   const [startupError, setStartupError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const [db, setDb] = useState<Db | null>(null);
@@ -119,12 +117,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (async () => {
       try {
         const opened = await openDatabase();
-        const tables = await countTables(opened);
         const saved = await readServerUrl(opened);
         const last = await readLastUser<LastUser>(opened);
         if (!active) return;
         setDb(opened);
-        setTableCount(tables);
         setServerUrl(saved);
         setLastUser(last?.user ? last : null);
         if (saved) {
@@ -263,7 +259,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (status !== 'signedIn' || userId === undefined) return undefined;
     void syncNow();
     const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void syncNow();
+      if (next !== 'active') return;
+      // Si la app quedó abierta de un día para otro, "hoy" se vuelve a calcular.
+      setDay(dayInZone(new Date(), timezone));
+      void syncNow();
     });
     const timer = setInterval(() => {
       if (live.current.offline || live.current.pending > 0) void syncNow();
@@ -272,7 +271,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       subscription.remove();
       clearInterval(timer);
     };
-  }, [status, userId, syncNow]);
+  }, [status, userId, timezone, syncNow]);
 
   const can = useCallback(
     (permission: string) => Boolean(user && Object.prototype.hasOwnProperty.call(user.permissions, permission)),
@@ -282,10 +281,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const lastUserName = lastUser && serverUrl ? lastUser.user.name : null;
   const value = useMemo<AuthState>(
     () => ({
-      status, user, day, timezone, serverUrl, tableCount, startupError, offline, db, sync, lastUserName,
+      status, user, day, timezone, serverUrl, startupError, offline, db, sync, lastUserName,
       login, loginOffline, logout, request, read, can, syncNow, refreshQueue,
     }),
-    [status, user, day, timezone, serverUrl, tableCount, startupError, offline, db, sync, lastUserName,
+    [status, user, day, timezone, serverUrl, startupError, offline, db, sync, lastUserName,
       login, loginOffline, logout, request, read, can, syncNow, refreshQueue],
   );
 

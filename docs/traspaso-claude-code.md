@@ -70,6 +70,7 @@ Pendiente de comprobar en la PC: la prueba de contrato contra office-8-bit en mo
 ## Decisiones que necesitan la aprobación de Uriel
 
 - **Tablas locales nuevas** fuera del esquema NC: `cache_orders`, `cache_clients`, `cache_config`, `outbox` (además de `local_meta`). **Aprobadas por Uriel** el 10 dic 2026. Están en `src/db/local.ts`.
+- **Sin copia del esquema NC en el celular.** Las 19 tablas de la PC que se creaban vacías (`src/db/schema.ts`) se quitaron porque la app nunca las usó. **Aprobado por Uriel** el 11 dic 2026, tras la auditoría. Los celulares ya instalados las conservan vacías hasta reinstalar; no estorban.
 - Dependencias agregadas en fases 0–1 (`react-dom`, `react-native-reanimated`, `react-native-worklets`, herramientas de prueba): ya se informaron antes.
 
 ## Cómo comprobar el proyecto

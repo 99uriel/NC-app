@@ -38,11 +38,3 @@ export const readCacheUser = async (db: Db) => {
   const raw = await readMeta(db, CACHE_USER_KEY);
   return raw === null ? null : Number(raw);
 };
-
-export async function countTables(db: Db): Promise<number> {
-  const row = await db.first<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
-       AND name NOT IN ('local_meta', 'cache_orders', 'cache_clients', 'cache_config', 'outbox')`,
-  );
-  return row?.n ?? 0;
-}
