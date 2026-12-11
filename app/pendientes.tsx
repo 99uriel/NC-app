@@ -22,7 +22,8 @@ export default function PendientesScreen() {
   const router = useRouter();
   const { data, error, loading, retry } = useLoad(
     async () => (db && user ? listOutbox(db, user.id) : []),
-    sync.version,
+    'outbox',
+    { refresh: sync.version },
   );
 
   const retryOne = async (item: OutboxItem) => {

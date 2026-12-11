@@ -22,7 +22,9 @@ export default function GastoScreen() {
   const [amount, setAmount] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { data: pending } = useLoad(async () => (db && user ? listPendingExpenses(db, user.id) : []), sync.version);
+  const { data: pending } = useLoad(async () => (db && user ? listPendingExpenses(db, user.id) : []), 'expenses', {
+    refresh: sync.version,
+  });
 
   if (!can('expenses.manage')) {
     return (

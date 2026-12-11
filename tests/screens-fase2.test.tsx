@@ -209,6 +209,21 @@ describe('Nuevo pedido', () => {
     expect(mockRouter.replace).toHaveBeenCalledWith('/ticket/55');
   });
 
+  it('si la PC no responde en 3 segundos, no se queda esperando: va a Pendientes', async () => {
+    const syncNow = jest.fn(() => new Promise<void>(() => {})); // la PC nunca contesta
+    setup({ syncNow }, [...SALE, 'tickets.issue']);
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, '50 %');
+    await press(tree, 'Guardar pedido');
+    expect(texts(tree)).toContain('Enviando a la PC…');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 3200));
+    });
+    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
+    expect((await listOutbox(db, 1))[0].status).toBe('pending'); // ya quedó guardado en el celular
+  });
+
   it('sin permiso de tickets va a Pendientes aunque ya se haya enviado', async () => {
     const syncNow = jest.fn(async () => {
       const [item] = await listOutbox(db, 1);
@@ -389,6 +404,17 @@ describe('Pendientes por enviar', () => {
 
     setup();
     expect(texts(await render(<PendientesScreen />))).not.toContain('Mandar ticket');
+  });
+
+  it('al sincronizar se actualiza sin quitar la lista (no vuelve a la ruedita)', async () => {
+    await queue('Clienta Uno', 'nc-prueba-uno-0003');
+    const state = setup();
+    const tree = await render(<PendientesScreen />);
+    expect(texts(tree)).toContain('Clienta Uno');
+    mockUseAuth.mockReturnValue({ ...state, sync: { ...state.sync, version: 1 } });
+    act(() => tree.update(<PendientesScreen />));
+    expect(texts(tree)).toContain('Clienta Uno'); // en el mismo instante, sin ruedita
+    await act(async () => {});
   });
 
   it('sin nada capturado lo dice', async () => {

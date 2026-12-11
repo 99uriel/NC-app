@@ -34,6 +34,8 @@ const PAYMENT_KINDS = [
   ['pending', 'Paga al entregar'],
 ] as const;
 
+const SEND_WAIT_MS = 3000;
+
 const METHODS = [
   ['cash', 'Efectivo'],
   ['transfer', 'Transferencia'],
@@ -189,8 +191,11 @@ export default function NuevoPedidoScreen() {
       const payload = buildPayload(draft, { catalog: config?.catalog ?? [], now: new Date(), timezone, requestKey });
       await enqueueOrder(db, user.id, payload, orderLabel(payload), new Date().toISOString());
       await refreshQueue();
-      // Si la PC lo recibe de inmediato, se abre el ticket para mandarlo; si no, queda en Pendientes.
-      await syncNow(false);
+      // Si la PC lo recibe en 3 s, se abre el ticket para mandarlo; si no, queda en Pendientes y se
+      // sigue enviando solo. Ya está guardado: esperar más solo invita a capturarlo dos veces.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([syncNow(false), new Promise((resolve) => (timer = setTimeout(resolve, SEND_WAIT_MS)))]);
+      clearTimeout(timer);
       const orderId = can('tickets.issue') ? await sentOrderId(db, payload.request_key) : null;
       router.replace(orderId ? `/ticket/${orderId}` : '/pendientes');
     } catch (e) {
@@ -424,7 +429,7 @@ export default function NuevoPedidoScreen() {
             onPress={() => void save()}
             disabled={busy}
             className={`mt-5 items-center rounded-lg py-3 ${busy ? 'bg-cafe/40' : 'bg-cafe'}`}>
-            <Text className="text-base font-semibold text-marfil">Guardar pedido</Text>
+            <Text className="text-base font-semibold text-marfil">{busy ? 'Enviando a la PC…' : 'Guardar pedido'}</Text>
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>

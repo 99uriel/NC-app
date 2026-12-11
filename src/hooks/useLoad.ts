@@ -13,6 +13,8 @@ interface LoadState<T> {
 interface Options {
   // Vuelve a pedir los datos cada tantos milisegundos mientras la pantalla está abierta.
   intervalMs?: number;
+  // Al cambiar (por ejemplo, tras sincronizar), recarga sin borrar lo que se ve.
+  refresh?: number;
 }
 
 // Carga datos de la PC cuando la pantalla se abre, cuando cambia `key` y al jalar para
@@ -42,7 +44,7 @@ export function useLoad<T>(load: () => Promise<T>, key: string | number, options
     }
   }, []);
 
-  const { intervalMs } = options;
+  const { intervalMs, refresh } = options;
   useFocusEffect(
     useCallback(() => {
       const same = lastKey.current === key;
@@ -53,6 +55,11 @@ export function useLoad<T>(load: () => Promise<T>, key: string | number, options
       return () => clearInterval(timer);
     }, [run, intervalMs, key]),
   );
+
+  const firstRefresh = useRef(refresh);
+  useEffect(() => {
+    if (refresh !== firstRefresh.current) void run('silent');
+  }, [refresh, run]);
 
   const reload = useCallback(() => void run('pull'), [run]);
   const retry = useCallback(() => void run('fresh'), [run]);

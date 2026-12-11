@@ -34,12 +34,14 @@ export default function CobroScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
   const { user, db, timezone, can, read, request, refreshQueue, sync } = useAuth();
-  const key = `${orderId}|${sync.version}`;
   const { data, error, loading, refreshing, reload, retry } = useLoad(
     () => read((c) => c.order(orderId), (d, ctx) => orderFromCache(d, orderId, ctx)),
-    key,
+    orderId,
+    { refresh: sync.version },
   );
-  const { data: pending } = useLoad(async () => (db && user ? pendingFor(db, user.id, orderId) : null), key);
+  const { data: pending } = useLoad(async () => (db && user ? pendingFor(db, user.id, orderId) : null), orderId, {
+    refresh: sync.version,
+  });
   const [updated, setUpdated] = useState<OrderDetail | null>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash');
