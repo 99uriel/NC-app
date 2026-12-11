@@ -3,7 +3,8 @@ import { useRouter } from 'expo-router';
 import { CalendarDays, Clock } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Text } from '../src/components/Text';
 
 import { errorText, useAuth } from '../src/auth/AuthProvider';
 import { Card, Chip, Screen, ScreenHeader } from '../src/components/ui';

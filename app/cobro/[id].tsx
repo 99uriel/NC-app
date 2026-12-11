@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
+import { Text } from '../../src/components/Text';
 
 import type { OrderDetail, PaymentMethod } from '../../src/api/types';
 import { errorText, useAuth } from '../../src/auth/AuthProvider';

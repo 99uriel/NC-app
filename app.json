@@ -14,7 +14,31 @@
       "expo-sqlite",
       "@react-native-community/datetimepicker",
       "./plugins/withNcCertificate",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Inter",
+                "fontDefinitions": [
+                  { "path": "./node_modules/@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf", "weight": 400 },
+                  { "path": "./node_modules/@expo-google-fonts/inter/500Medium/Inter_500Medium.ttf", "weight": 500 },
+                  { "path": "./node_modules/@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf", "weight": 600 }
+                ]
+              },
+              {
+                "fontFamily": "Cormorant",
+                "fontDefinitions": [
+                  { "path": "./node_modules/@expo-google-fonts/cormorant-garamond/600SemiBold/CormorantGaramond_600SemiBold.ttf", "weight": 600 },
+                  { "path": "./node_modules/@expo-google-fonts/cormorant-garamond/600SemiBold_Italic/CormorantGaramond_600SemiBold_Italic.ttf", "weight": 600, "style": "italic" }
+                ]
+              }
+            ]
+          }
+        }
+      ]
     ]
   }
 }

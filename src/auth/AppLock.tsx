@@ -2,7 +2,8 @@
 // pantallas: no las desmonta, así no se pierde lo que se estaba capturando.
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, Text, View } from 'react-native';
+import { AppState, Pressable, View } from 'react-native';
+import { Text } from '../components/Text';
 
 export function AppLock({ onLogout }: { onLogout: () => void }) {
   const [locked, setLocked] = useState(true);

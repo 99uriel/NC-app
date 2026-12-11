@@ -1,4 +1,5 @@
-import { FlatList, RefreshControl, Text, View } from 'react-native';
+import { FlatList, RefreshControl, View } from 'react-native';
+import { Text } from '../src/components/Text';
 
 import { useAuth } from '../src/auth/AuthProvider';
 import { Card, Empty, ErrorBox, Loading, Screen, ScreenHeader } from '../src/components/ui';

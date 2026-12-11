@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Text } from '../../src/components/Text';
 
 import { useAuth } from '../../src/auth/AuthProvider';
 import { Card, Empty, ErrorBox, Loading, Screen, ScreenHeader, StatusBadge } from '../../src/components/ui';

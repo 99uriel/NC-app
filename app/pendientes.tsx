@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
-import { Alert, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { Alert, FlatList, Pressable, RefreshControl, View } from 'react-native';
+import { Text } from '../src/components/Text';
 
 import { useAuth } from '../src/auth/AuthProvider';
 import { SyncStatus } from '../src/components/SyncStatus';

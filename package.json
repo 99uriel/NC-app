@@ -12,9 +12,12 @@
     "test:contract": "jest --config jest.contract.config.js"
   },
   "dependencies": {
+    "@expo-google-fonts/cormorant-garamond": "^0.4.1",
+    "@expo-google-fonts/inter": "^0.4.3",
     "@react-native-community/datetimepicker": "9.1.0",
     "expo": "~57.0.34",
     "expo-constants": "~57.0.25",
+    "expo-font": "~57.0.4",
     "expo-linking": "~57.0.14",
     "expo-local-authentication": "~57.0.3",
     "expo-router": "~57.0.32",

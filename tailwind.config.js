@@ -11,6 +11,12 @@ module.exports = {
         dorado: '#C5AC81',
         vino: '#7A2E2A',
         olivo: '#4F6B45',
+        papel: '#FFFDFA',
+      },
+      // Letras incrustadas en la APK por expo-font (app.json): Inter para leer, Cormorant para títulos y cifras.
+      fontFamily: {
+        sans: ['Inter'],
+        serif: ['Cormorant'],
       },
     },
   },
