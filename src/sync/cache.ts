@@ -160,18 +160,6 @@ export async function clearCache(db: Db): Promise<void> {
   });
 }
 
-export async function cachedOpenOrderIds(db: Db): Promise<number[]> {
-  const rows = await db.all<{ id: number }>(
-    "SELECT id FROM cache_orders WHERE state NOT IN ('delivered', 'cancelled')",
-  );
-  return rows.map((r) => r.id);
-}
-
-export async function detailAge(db: Db, id: number): Promise<string | null> {
-  const row = await db.first<{ detail_at: string | null }>('SELECT detail_at FROM cache_orders WHERE id = ?', [id]);
-  return row?.detail_at ?? null;
-}
-
 // ---------- lectura (mismas reglas que el servidor) ----------
 
 export interface CacheContext {

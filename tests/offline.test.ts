@@ -444,6 +444,19 @@ describe('sincronización', () => {
     expect((await cache.listOrders(db, {}, CTX)).orders).toEqual([]);
   });
 
+  it('quita de la copia los entregados y cancelados de hace más de 30 días', async () => {
+    const db = await createTestDb();
+    const { api } = fakeApi();
+    const daysAgo = (n: number) => new Date(NOW.getTime() - n * 24 * 3600 * 1000).toISOString();
+    await cache.saveDetail(db, detail(30, { state: 'delivered' }), daysAgo(40));
+    await cache.saveDetail(db, detail(31, { state: 'cancelled' }), daysAgo(40));
+    await cache.saveDetail(db, detail(32, { state: 'delivered' }), daysAgo(10));
+    expect(await run(db, api)).toMatchObject({ pulled: true });
+    const left = await db.all<{ id: number }>('SELECT id FROM cache_orders ORDER BY id');
+    expect(left.map((r) => r.id)).toEqual([32]);
+    expect(await db.first('SELECT id FROM cache_clients WHERE id = 130')).not.toBeNull(); // la clienta se conserva
+  });
+
   it('pull: false solo sube la cola', async () => {
     const db = await createTestDb();
     const { api } = fakeApi();

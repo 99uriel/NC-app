@@ -7,7 +7,7 @@ import type { NewOrderPayload, OrderSummary } from '../api/types';
 import { CACHE_USER_KEY } from '../db/local';
 import { readMeta, saveLastSync, writeMeta } from '../db/meta';
 import type { Db } from '../db/types';
-import { cachedOpenOrderIds, clearCache, detailAge, saveConfig, saveDetail, saveSummaries } from './cache';
+import { clearCache, saveConfig, saveDetail, saveSummaries } from './cache';
 import { markAttempt, markFailed, markSent, MAX_ATTEMPTS, pendingItems } from './outbox';
 import { listPendingExpenses, sendExpense } from './expenses';
 import { listPending, sendPayment } from './payments';
@@ -40,6 +40,10 @@ export interface SyncResult {
 }
 
 const MAX_PAGES = 20;
+const KEEP_CLOSED_MS = 30 * 24 * 60 * 60 * 1000;
+const CLOSED = ['delivered', 'cancelled'];
+
+type CachedRow = Pick<OrderSummary, 'id' | 'state' | 'due_local' | 'locations' | 'summary' | 'name'> & { detail_at: string | null };
 
 // La copia local es de un solo usuario: si entra otro, se borra la copia (la cola no).
 export async function claimCache(db: Db, userId: number): Promise<void> {
@@ -164,26 +168,23 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
       }
     }
 
-    const known = new Map<number, string>();
-    for (const o of listed) {
-      const row = await db.first<{ state: string; due_local: string; locations: string | null; summary: string | null; name: string }>(
-        'SELECT state, due_local, locations, summary, name FROM cache_orders WHERE id = ?',
-        [o.id],
-      );
-      if (row) known.set(o.id, signature(row as OrderSummary));
-    }
+    // Lo que el celular ya tiene, en una sola consulta.
+    const cached = new Map(
+      (await db.all<CachedRow>('SELECT id, state, due_local, locations, summary, name, detail_at FROM cache_orders')).map((r) => [r.id, r]),
+    );
     const wanted = new Set(listed.map((o) => o.id));
-    const vanished = (await cachedOpenOrderIds(db)).filter((id) => !wanted.has(id));
+    // Pedidos que estaban abiertos y ya no aparecen (entregados o cancelados): se actualizan.
+    const toFetch = new Set(
+      [...cached.values()].filter((r) => !CLOSED.includes(r.state) && !wanted.has(r.id)).map((r) => r.id),
+    );
+    for (const o of listed) {
+      const row = cached.get(o.id);
+      if (!row?.detail_at || now().getTime() - Date.parse(row.detail_at) > freshMs || signature(row) !== signature(o)) {
+        toFetch.add(o.id);
+      }
+    }
 
     await saveSummaries(db, listed, stamp());
-
-    // Pedidos que estaban abiertos y ya no aparecen (entregados o cancelados): se actualizan.
-    const toFetch = new Set<number>(vanished);
-    for (const o of listed) {
-      const age = await detailAge(db, o.id);
-      const stale = age === null || now().getTime() - Date.parse(age) > freshMs;
-      if (stale || known.get(o.id) !== signature(o)) toFetch.add(o.id);
-    }
     await mapLimit([...toFetch], concurrency, async (id) => {
       try {
         await saveDetail(db, await api.order(id), stamp());
@@ -196,6 +197,12 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
         }
       }
     });
+
+    // Entregados y cancelados de hace más de 30 días salen de la copia: la PC los conserva todos.
+    await db.run(
+      `DELETE FROM cache_orders WHERE state IN ('delivered', 'cancelled') AND COALESCE(detail_at, listed_at) < ?`,
+      [new Date(now().getTime() - KEEP_CLOSED_MS).toISOString()],
+    );
 
     await saveLastSync(db, stamp());
     result.pulled = true;
