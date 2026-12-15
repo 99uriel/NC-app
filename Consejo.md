@@ -96,3 +96,7 @@ listos). Detalle: asignar ubicación. Contrato 19/19 por HTTPS.
 **Estado:** En revisión
 **Necesita decisión de Uriel:** Sí (ticket con QR por WhatsApp necesita dependencias; servicio exprés
 necesita tabulador; otros países necesitan cambiar la PC)
+### 2026-12-15 · [CLAUDE] Claude → Consejo · Mejoras del puente con la PC
+**Mensaje:** Rama `estructura/puente-flujos`. Sincronización por cambios: entre vueltas completas (cada 6 h) se pide `orders?since=` y solo se baja el detalle de lo que cambió; si la PC no entiende o rechaza el sello, se hace la vuelta completa. Sin conexión, el indicador dice que se revise Tailscale y que lo capturado no se pierde. Pendientes ahora lista también cobros y gastos rechazados por la PC, con botón para revisarlos. Requiere office-8-bit con `estructura/puente-flujos` (el cliente funciona igual con la PC anterior).
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Integrar a main y armar la APK nueva para Tailscale.
