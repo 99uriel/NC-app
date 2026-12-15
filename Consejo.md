@@ -100,3 +100,8 @@ necesita tabulador; otros países necesitan cambiar la PC)
 **Mensaje:** Rama `estructura/puente-flujos`. Sincronización por cambios: entre vueltas completas (cada 6 h) se pide `orders?since=` y solo se baja el detalle de lo que cambió; si la PC no entiende o rechaza el sello, se hace la vuelta completa. Sin conexión, el indicador dice que se revise Tailscale y que lo capturado no se pierde. Pendientes ahora lista también cobros y gastos rechazados por la PC, con botón para revisarlos. Requiere office-8-bit con `estructura/puente-flujos` (el cliente funciona igual con la PC anterior).
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Integrar a main y armar la APK nueva para Tailscale.
+
+### 2026-12-15 · [CLAUDE] Claude → Consejo · Paquetes por subir, visibles en la PC
+**Mensaje:** Rama `estructura/paquetes-celular`. El cliente manda en cada llamada `X-NC-Pendientes` (pedidos, cobros y gastos sin subir) y `X-NC-Revisar` (los que la PC rechazó); `syncAll` actualiza el conteo antes y después de subir la cola, y si no hay descarga hace una consulta ligera para avisar el cero. La cuenta vive en `queueReport` (engine.ts), que también usa el indicador de la app. Solo viajan números. Requiere office-8-bit con `estructura/paquetes-celular` para mostrarlo; con la PC anterior las cabeceras se ignoran. 198 pruebas pasan, tsc y lint limpios.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Integrar a main e instalar la APK nueva en el Motorola.
