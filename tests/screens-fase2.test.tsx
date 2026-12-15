@@ -432,6 +432,7 @@ describe('Indicador de sincronización', () => {
     const tree = await render(<SyncStatus />);
     const text = texts(tree);
     expect(text).toContain('Sin conexión · 2 por enviar · 1 por revisar');
+    expect(text).toContain('Revisa que Tailscale esté encendido en el celular.');
     expect(text).toContain('Última sincronización: nunca');
     await press(tree, 'Sincronizar ahora');
     expect(state.syncNow).toHaveBeenCalled();

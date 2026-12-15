@@ -21,6 +21,11 @@ export function SyncStatus({ link = true }: { link?: boolean }) {
         <Text className="mt-0.5 text-xs text-cafe/70">
           Última sincronización: {syncCaption(sync.lastSync, new Date(), timezone)}
         </Text>
+        {offline ? (
+          <Text className="mt-0.5 text-xs text-amber-900">
+            Revisa que Tailscale esté encendido en el celular. Lo que captures se guarda aquí y se envía al volver la conexión.
+          </Text>
+        ) : null}
         {sync.error ? <Text className="mt-0.5 text-xs text-red-800">{sync.error}</Text> : null}
       </Pressable>
       <Pressable
