@@ -1,18 +1,27 @@
 // Sincronización con la PC: primero sube la cola de envíos en orden y luego descarga lo nuevo.
 // La PC es la fuente de verdad: un envío rechazado o en conflicto no borra nada del servidor,
 // se marca para revisarlo.
-import type { NcClient } from '../api/client';
+import type { NcClient, QueueReport } from '../api/client';
 import { ApiError } from '../api/errors';
 import type { NewOrderPayload, OrderSummary } from '../api/types';
 import { CACHE_USER_KEY, FULL_SYNC_KEY, SYNC_SINCE_KEY } from '../db/local';
 import { readMeta, saveLastSync, writeMeta } from '../db/meta';
 import type { Db } from '../db/types';
 import { clearCache, saveConfig, saveDetail, saveSummaries } from './cache';
-import { markAttempt, markFailed, markSent, MAX_ATTEMPTS, pendingItems } from './outbox';
+import { countByStatus, markAttempt, markFailed, markSent, MAX_ATTEMPTS, pendingItems } from './outbox';
 import { listPendingExpenses, sendExpense } from './expenses';
 import { listPending, sendPayment } from './payments';
 
-export type SyncApi = Pick<NcClient, 'me' | 'config' | 'orders' | 'order' | 'createOrder' | 'addPayment' | 'addExpense'>;
+export type SyncApi = Pick<NcClient, 'me' | 'config' | 'orders' | 'order' | 'createOrder' | 'addPayment' | 'addExpense'> &
+  Partial<Pick<NcClient, 'reportQueue'>>;
+
+// Pedidos, cobros y gastos que esperan subir a la PC, y los que la PC rechazó y esperan revisión.
+export async function queueReport(db: Db, userId: number): Promise<QueueReport> {
+  const counts = await countByStatus(db, userId);
+  const money = [...(await listPending(db, userId)), ...(await listPendingExpenses(db, userId))];
+  const failed = money.filter((item) => item.error).length;
+  return { pending: counts.pending + money.length - failed, review: counts.needsReview + failed };
+}
 
 export interface SyncOptions {
   db: Db;
@@ -128,6 +137,9 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
   const stamp = () => now().toISOString();
 
   await claimCache(db, userId);
+  // La PC anota el conteo en cada llamada: así la oficina sabe qué falta por llegar.
+  const before = await queueReport(db, userId);
+  api.reportQueue?.(before);
 
   // Valida la sesión y renueva el token CSRF que piden las escrituras.
   try {
@@ -197,7 +209,15 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
     }
   }
 
-  if (!pull) return result;
+  const after = await queueReport(db, userId);
+  api.reportQueue?.(after);
+  if (!pull) {
+    // Sin descarga no habría otra llamada que lleve el conteo nuevo: se avisa con una consulta ligera.
+    if (api.reportQueue && (after.pending !== before.pending || after.review !== before.review)) {
+      await api.me().catch(() => undefined);
+    }
+    return result;
+  }
 
   // 2) Descargar lo nuevo.
   try {

@@ -8,6 +8,9 @@ local de [office-8-bit](https://github.com/99uriel/office-8-bit)
 (`/api/operativo/`). Esta app guarda una copia local en el celular y
 sincroniza cuando vuelve al Wi-Fi privado de la casa. Sin internet
 también guarda, y luego sube los cambios.
+En cada llamada le dice a la PC cuántos envíos tiene sin subir y cuántos
+rechazó la PC (cabeceras `X-NC-Pendientes` y `X-NC-Revisar`, solo números):
+la oficina lo muestra como «paquetes por subir del celular».
 
 ## Herramientas
 

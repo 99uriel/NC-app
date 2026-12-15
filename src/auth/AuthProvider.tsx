@@ -12,11 +12,8 @@ import { LAST_USER_KEY } from '../db/local';
 import { deleteMeta, readLastSync, readLastUser, saveLastUser } from '../db/meta';
 import { dayInZone } from '../format';
 import type { CacheContext } from '../sync/cache';
-import { syncAll } from '../sync/engine';
+import { queueReport, syncAll } from '../sync/engine';
 import { isOffline, withFallback } from '../sync/fallback';
-import { countByStatus } from '../sync/outbox';
-import { listPendingExpenses } from '../sync/expenses';
-import { listPending } from '../sync/payments';
 
 type Status = 'loading' | 'signedOut' | 'signedIn';
 
@@ -216,14 +213,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshQueue = useCallback(async () => {
     const { db: d, user: u } = live.current;
     if (!d || !u) return;
-    const counts = await countByStatus(d, u.id);
-    const payments = [...(await listPending(d, u.id)), ...(await listPendingExpenses(d, u.id))];
-    const failed = payments.filter((p) => p.error).length;
+    const report = await queueReport(d, u.id);
+    client.current?.reportQueue(report);
     const lastSync = await readLastSync(d);
     setSync((s) => ({
       ...s,
-      pending: counts.pending + payments.length - failed,
-      needsReview: counts.needsReview + failed,
+      pending: report.pending,
+      needsReview: report.review,
       lastSync,
       version: s.version + 1,
     }));

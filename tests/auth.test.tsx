@@ -19,6 +19,7 @@ const mockApi = {
   orders: jest.fn(),
   order: jest.fn(),
   createOrder: jest.fn(),
+  reportQueue: jest.fn(),
 };
 
 jest.mock('../src/db', () => ({

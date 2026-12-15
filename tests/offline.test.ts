@@ -7,7 +7,7 @@ import type { ConfigData, NewOrderPayload, OrderDetail, OrderState, OrderSummary
 import { readLastSync } from '../src/db/meta';
 import type { Db } from '../src/db/types';
 import * as cache from '../src/sync/cache';
-import { claimCache, syncAll } from '../src/sync/engine';
+import { claimCache, queueReport, syncAll } from '../src/sync/engine';
 import { withFallback } from '../src/sync/fallback';
 import type { SyncApi } from '../src/sync/engine';
 import * as outbox from '../src/sync/outbox';
@@ -334,6 +334,27 @@ describe('sincronización', () => {
     expect((await cache.listOrders(db, {}, CTX)).orders.map((o) => o.id).sort()).toEqual([50, 51]);
     expect(await readLastSync(db)).toBe(NOW.toISOString());
     expect(await cache.readConfig(db)).not.toBeNull();
+  });
+
+  it('le dice a la PC cuántos paquetes faltan antes y después de subirlos', async () => {
+    const db = await createTestDb();
+    const { api } = fakeApi();
+    const reportQueue = jest.fn();
+    await outbox.enqueueOrder(db, USER, payload('nc-clave-sync-000021'), 'uno', NOW.toISOString());
+    await outbox.enqueueOrder(db, USER, payload('nc-clave-sync-000022'), 'dos', NOW.toISOString());
+    await run(db, { ...api, reportQueue } as SyncApi);
+    expect(reportQueue.mock.calls).toEqual([[{ pending: 2, review: 0 }], [{ pending: 0, review: 0 }]]);
+    expect(await queueReport(db, USER)).toEqual({ pending: 0, review: 0 });
+  });
+
+  it('sin descarga, avisa el conteo nuevo con una consulta ligera', async () => {
+    const db = await createTestDb();
+    const { api } = fakeApi();
+    await outbox.enqueueOrder(db, USER, payload('nc-clave-sync-000023'), 'uno', NOW.toISOString());
+    await run(db, { ...api, reportQueue: jest.fn() } as SyncApi, { pull: false });
+    expect(api.me).toHaveBeenCalledTimes(2); // la de siempre y la que lleva el conteo en cero
+    await run(db, { ...api, reportQueue: jest.fn() } as SyncApi, { pull: false });
+    expect(api.me).toHaveBeenCalledTimes(3); // sin cambios no hay consulta extra
   });
 
   it('sin conexión no pierde nada: la cola queda pendiente y en el mismo orden', async () => {

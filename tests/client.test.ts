@@ -40,6 +40,19 @@ describe('cliente de la API de NC', () => {
     expect(fetchImpl.mock.calls[2][1].headers['X-NC-CSRF']).toBe('abc123'); // POST logout
   });
 
+  it('manda el conteo de pendientes en cada llamada, solo cuando lo hay', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(reply(200, { user: { id: 1, username: 'demo', name: 'D', role: 'nancy' } }));
+    const client = createClient({ baseUrl: BASE, fetchImpl });
+    await client.me();
+    expect(fetchImpl.mock.calls[0][1].headers['X-NC-Pendientes']).toBeUndefined(); // app sin conteo: igual que antes
+    client.reportQueue({ pending: 2, review: 1 });
+    await client.me();
+    expect(fetchImpl.mock.calls[1][1].headers).toMatchObject({ 'X-NC-Pendientes': '2', 'X-NC-Revisar': '1' });
+    client.reportQueue(null);
+    await client.me();
+    expect(fetchImpl.mock.calls[2][1].headers['X-NC-Revisar']).toBeUndefined();
+  });
+
   it('traduce los códigos HTTP del contrato', () => {
     expect(kindFromStatus(400)).toBe('invalid');
     expect(kindFromStatus(401)).toBe('unauthorized');

@@ -41,6 +41,14 @@ export interface ClientOptions {
 export const API_PATH = '/api/operativo/';
 const CSRF_HEADER = 'X-NC-CSRF';
 
+// Lo que el celular tiene sin subir y lo que la PC rechazó. Va en cada llamada para que la
+// oficina muestre «N paquetes por subir». Solo números: nunca datos de los pedidos.
+export interface QueueReport {
+  pending: number;
+  review: number;
+}
+const QUEUE_HEADERS = { pending: 'X-NC-Pendientes', review: 'X-NC-Revisar' } as const;
+
 // Lee la respuesta de login y de me. Es el único lugar que conoce su forma.
 export function parseSession(body: unknown): SessionInfo {
   const root = (body ?? {}) as Record<string, unknown>;
@@ -81,6 +89,7 @@ export function queryString(params: Record<string, string | number | undefined>)
 
 export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, apiPath = API_PATH }: ClientOptions) {
   let csrf: string | null = null;
+  let queue: QueueReport | null = null;
 
   async function request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
     const headers: Record<string, string> = {
@@ -90,6 +99,10 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (method !== 'GET' && csrf) headers[CSRF_HEADER] = csrf;
+    if (queue) {
+      headers[QUEUE_HEADERS.pending] = String(queue.pending);
+      headers[QUEUE_HEADERS.review] = String(queue.review);
+    }
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -132,6 +145,10 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
   }
 
   return {
+    // Actualiza el conteo que viaja en las siguientes llamadas.
+    reportQueue(report: QueueReport | null): void {
+      queue = report;
+    },
     async login(username: string, password: string): Promise<SessionInfo> {
       csrf = null;
       const session = parseSession(await request('POST', 'login', { username, password }));
