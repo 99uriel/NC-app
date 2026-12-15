@@ -6,11 +6,13 @@ import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 
 import type { NcClient } from '../src/api/client';
 import { ApiError } from '../src/api/errors';
-import type { ConfigData, NewOrderPayload } from '../src/api/types';
+import type { ConfigData, NewOrderPayload, PaymentPayload } from '../src/api/types';
 import type { Db } from '../src/db/types';
 import { emptyDraft, buildPayload } from '../src/orders/draft';
 import { saveClients } from '../src/sync/cache';
+import { savePendingExpense } from '../src/sync/expenses';
 import { enqueueOrder, listOutbox, markFailed, markSent } from '../src/sync/outbox';
+import { savePending } from '../src/sync/payments';
 import { createTestDb } from './helpers/testDb';
 
 const mockUseAuth = jest.fn();
@@ -415,6 +417,25 @@ describe('Pendientes por enviar', () => {
     act(() => tree.update(<PendientesScreen />));
     expect(texts(tree)).toContain('Clienta Uno'); // en el mismo instante, sin ruedita
     await act(async () => {});
+  });
+
+  it('también lista los cobros y gastos que la PC rechazó y lleva a revisarlos', async () => {
+    await savePending(db, { userId: 1, orderId: 77, folio: 'NC-000077', error: 'El pedido cambió.',
+      payload: { kind: 'partial', method: 'cash', amount_minor: 15000, reference: '', version: 2, request_key: 'nc-cobro-rechazado-01' } satisfies PaymentPayload });
+    await savePendingExpense(db, { userId: 1, error: 'Categoría inválida.',
+      payload: { category: 'Hilos', date: DAY, amount_minor: 8000, request_key: 'nc-gasto-rechazado-01' } });
+    await savePendingExpense(db, { userId: 1, payload: { category: 'Agujas', date: DAY, amount_minor: 1000, request_key: 'nc-gasto-pendiente-01' } });
+    setup();
+    const tree = await render(<PendientesScreen />);
+    const text = texts(tree);
+    expect(text).toContain('Cobro de NC-000077');
+    expect(text).toContain('El pedido cambió.');
+    expect(text).toContain('Gasto: Hilos');
+    expect(text).not.toContain('Agujas'); // el que solo espera conexión no se muestra como rechazado
+    await press(tree, 'Revisar cobro');
+    expect(mockRouter.push).toHaveBeenCalledWith('/cobro/77');
+    await press(tree, 'Revisar gasto');
+    expect(mockRouter.push).toHaveBeenCalledWith('/gasto');
   });
 
   it('sin nada capturado lo dice', async () => {

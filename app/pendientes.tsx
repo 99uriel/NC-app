@@ -5,10 +5,13 @@ import { Text } from '../src/components/Text';
 import { useAuth } from '../src/auth/AuthProvider';
 import { SyncStatus } from '../src/components/SyncStatus';
 import { Card, Empty, ErrorBox, Loading, Screen, ScreenHeader } from '../src/components/ui';
+import { money } from '../src/format';
 import { useLoad } from '../src/hooks/useLoad';
 import { makeRequestKey } from '../src/orders/draft';
 import { discardItem, isDuplicateClient, listOutbox, resendAsNewClient, retryItem } from '../src/sync/outbox';
 import type { OutboxItem } from '../src/sync/outbox';
+import { listPendingExpenses } from '../src/sync/expenses';
+import { listPending } from '../src/sync/payments';
 
 const STATUS: Record<OutboxItem['status'], string> = {
   pending: 'Por enviar',
@@ -20,8 +23,13 @@ const STATUS: Record<OutboxItem['status'], string> = {
 export default function PendientesScreen() {
   const { db, user, sync, syncNow, refreshQueue, can } = useAuth();
   const router = useRouter();
+  // Cobros y gastos que la PC rechazó: cuentan en «por revisar», así que también se listan aquí.
   const { data, error, loading, retry } = useLoad(
-    async () => (db && user ? listOutbox(db, user.id) : []),
+    async () => ({
+      items: db && user ? await listOutbox(db, user.id) : [],
+      payments: db && user ? (await listPending(db, user.id)).filter((p) => p.error) : [],
+      expenses: db && user ? (await listPendingExpenses(db, user.id)).filter((e) => e.error) : [],
+    }),
     'outbox',
     { refresh: sync.version },
   );
@@ -79,7 +87,33 @@ export default function PendientesScreen() {
         <Loading />
       ) : (
         <FlatList
-          data={data}
+          data={data.items}
+          ListHeaderComponent={
+            data.payments.length + data.expenses.length > 0 ? (
+              <View className="mb-3 gap-3">
+                {data.payments.map((p) => (
+                  <Card key={`cobro-${p.orderId}`}>
+                    <Text className="text-base font-semibold text-cafe">Cobro de {p.folio} · {money(p.payload.amount_minor)}</Text>
+                    <Text className="mt-0.5 text-sm text-red-800">Rechazado por la PC</Text>
+                    <Text className="mt-0.5 text-xs text-cafe/70">{p.error}</Text>
+                    <Pressable onPress={() => router.push(`/cobro/${p.orderId}`)} className="mt-2 self-start rounded-lg border border-cafe px-3 py-1.5">
+                      <Text className="text-sm font-semibold text-cafe">Revisar cobro</Text>
+                    </Pressable>
+                  </Card>
+                ))}
+                {data.expenses.map((e) => (
+                  <Card key={`gasto-${e.payload.request_key}`}>
+                    <Text className="text-base font-semibold text-cafe">Gasto: {e.payload.category} · {money(e.payload.amount_minor)}</Text>
+                    <Text className="mt-0.5 text-sm text-red-800">Rechazado por la PC</Text>
+                    <Text className="mt-0.5 text-xs text-cafe/70">{e.error}</Text>
+                    <Pressable onPress={() => router.push('/gasto')} className="mt-2 self-start rounded-lg border border-cafe px-3 py-1.5">
+                      <Text className="text-sm font-semibold text-cafe">Revisar gasto</Text>
+                    </Pressable>
+                  </Card>
+                ))}
+              </View>
+            ) : null
+          }
           keyExtractor={(item) => String(item.id)}
           contentContainerClassName="px-5 pb-10"
           ItemSeparatorComponent={() => <View className="h-3" />}
