@@ -457,6 +457,56 @@ describe('sincronización', () => {
     expect(await db.first('SELECT id FROM cache_clients WHERE id = 130')).not.toBeNull(); // la clienta se conserva
   });
 
+  it('entre vueltas completas baja solo lo que cambió en la PC', async () => {
+    const db = await createTestDb();
+    const { api, server } = fakeApi();
+    let clock = 1;
+    const touched = new Map<number, number>();
+    const touch = (o: OrderDetail) => { server.set(o.id, o); touched.set(o.id, ++clock); };
+    const full = api.orders.getMockImplementation()!;
+    api.orders.mockImplementation(async (q: { state?: string; since?: string }) => {
+      if (q.since === undefined) return { ...(await full(q)), next_since: String(clock) };
+      const changed = [...server.values()].filter((o) => (touched.get(o.id) ?? 0) > Number(q.since));
+      return { orders: changed as OrderSummary[], more: false, next_since: String(clock) };
+    });
+    touch(detail(40, { name: 'Clienta Cuarenta', state: 'work' }));
+    touch(detail(41, { name: 'Clienta Cuarentaiuno', state: 'work' }));
+    let at = NOW;
+    const go = () => syncAll({ db, api, userId: USER, now: () => at });
+    await go(); // primera vuelta: completa
+    expect(api.orders.mock.calls.map(([q]) => q.state)).toEqual(['pending', 'ready']);
+    api.orders.mockClear();
+    api.order.mockClear();
+    touch(detail(41, { name: 'Clienta Cuarentaiuno', state: 'delivered' })); // la PC entregó uno
+    expect(await go()).toMatchObject({ pulled: true, stoppedBy: null });
+    expect(api.orders.mock.calls.map(([q]) => q.since)).toEqual(['3']);
+    expect(api.order.mock.calls).toEqual([[41]]); // solo el que cambió
+    expect((await cache.listOrders(db, { state: 'delivered' }, CTX)).orders.map((o) => o.id)).toEqual([41]);
+    api.orders.mockClear();
+    at = new Date(NOW.getTime() + 7 * 3600 * 1000); // pasadas 6 horas vuelve a ser completa
+    await go();
+    expect(api.orders.mock.calls.map(([q]) => q.state)).toEqual(['pending', 'ready']);
+  });
+
+  it('si la PC no entiende «since» o lo rechaza, hace la vuelta completa', async () => {
+    const db = await createTestDb();
+    const { api, server } = fakeApi();
+    server.set(42, detail(42, { name: 'Clienta Cuarentaidós', state: 'work' }));
+    await run(db, api); // PC anterior: sin next_since, nunca guarda sello
+    api.orders.mockClear();
+    await run(db, api);
+    expect(api.orders.mock.calls.every(([q]) => q.since === undefined)).toBe(true);
+    const full = api.orders.getMockImplementation()!;
+    api.orders.mockImplementation(async (q: { since?: string }) => {
+      if (q.since) throw new ApiError('invalid', 400, 'El filtro de cambios no es válido.');
+      return { ...(await full(q)), next_since: 'sello-viejo' };
+    });
+    await run(db, api); // guarda un sello
+    api.orders.mockClear();
+    expect(await run(db, api)).toMatchObject({ pulled: true, stoppedBy: null });
+    expect(api.orders.mock.calls.map(([q]) => q.since ?? q.state)).toEqual(['sello-viejo', 'pending', 'ready']);
+  });
+
   it('pull: false solo sube la cola', async () => {
     const db = await createTestDb();
     const { api } = fakeApi();

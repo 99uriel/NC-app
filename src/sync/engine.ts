@@ -4,7 +4,7 @@
 import type { NcClient } from '../api/client';
 import { ApiError } from '../api/errors';
 import type { NewOrderPayload, OrderSummary } from '../api/types';
-import { CACHE_USER_KEY } from '../db/local';
+import { CACHE_USER_KEY, FULL_SYNC_KEY, SYNC_SINCE_KEY } from '../db/local';
 import { readMeta, saveLastSync, writeMeta } from '../db/meta';
 import type { Db } from '../db/types';
 import { clearCache, saveConfig, saveDetail, saveSummaries } from './cache';
@@ -40,6 +40,9 @@ export interface SyncResult {
 }
 
 const MAX_PAGES = 20;
+// Entre vueltas completas solo se pide lo que cambió; la completa corrige lo que se haya escapado
+// (por ejemplo, un pedido que dejó de estar asignado a este usuario).
+const FULL_EVERY_MS = 6 * 60 * 60 * 1000;
 const KEEP_CLOSED_MS = 30 * 24 * 60 * 60 * 1000;
 const CLOSED = ['delivered', 'cancelled'];
 
@@ -76,6 +79,47 @@ function stopReason(error: ApiError): 'offline' | 'busy' | 'error' {
   if (error.kind === 'network' || error.kind === 'timeout') return 'offline';
   if (error.kind === 'busy' || error.kind === 'rate_limited') return 'busy';
   return 'error';
+}
+
+async function refreshDetail(db: Db, api: SyncApi, id: number, at: string): Promise<void> {
+  try {
+    await saveDetail(db, await api.order(id), at);
+  } catch (error) {
+    // Si la PC ya no lo entrega a este usuario, se quita de la copia.
+    if (error instanceof ApiError && error.kind === 'not_found') {
+      await db.run('DELETE FROM cache_orders WHERE id = ?', [id]);
+    } else {
+      throw error;
+    }
+  }
+}
+
+// Pedidos que cambiaron después de `since`. null si la PC no entiende el filtro (versión anterior).
+async function listChanges(api: SyncApi, since: string): Promise<{ orders: OrderSummary[]; next: string } | null> {
+  const orders: OrderSummary[] = [];
+  let next: string | undefined;
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    let found;
+    try {
+      found = await api.orders({ since, page });
+    } catch (error) {
+      // Un sello que la PC ya no acepta no debe trabar la sincronización: se hace la vuelta completa.
+      if (error instanceof ApiError && error.kind === 'invalid') return null;
+      throw error;
+    }
+    if (!found.next_since) return null;
+    next ??= found.next_since;
+    orders.push(...found.orders);
+    if (!found.more) break;
+  }
+  return next ? { orders, next } : null;
+}
+
+// El sello solo se guarda al terminar: si la vuelta se corta, la siguiente repite desde el anterior.
+async function finishPull(db: Db, at: string, next: string | undefined, fullAt: string | null): Promise<void> {
+  if (next) await writeMeta(db, SYNC_SINCE_KEY, next);
+  if (fullAt) await writeMeta(db, FULL_SYNC_KEY, fullAt);
+  await saveLastSync(db, at);
 }
 
 export async function syncAll(options: SyncOptions): Promise<SyncResult> {
@@ -159,10 +203,25 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
   try {
     await saveConfig(db, await api.config(), stamp());
 
+    const since = await readMeta(db, SYNC_SINCE_KEY);
+    const fullAt = await readMeta(db, FULL_SYNC_KEY);
+    const changes = since && fullAt && now().getTime() - Date.parse(fullAt) < FULL_EVERY_MS
+      ? await listChanges(api, since) : null;
+    if (changes) {
+      // Todo lo que llega cambió en la PC: se guarda y se baja su detalle.
+      await saveSummaries(db, changes.orders, stamp());
+      await mapLimit(changes.orders.map((o) => o.id), concurrency, (id) => refreshDetail(db, api, id, stamp()));
+      await finishPull(db, stamp(), changes.next, null);
+      result.pulled = true;
+      return result;
+    }
+
     const listed: OrderSummary[] = [];
+    let next: string | undefined;
     for (const state of ['pending', 'ready']) {
       for (let page = 1; page <= MAX_PAGES; page += 1) {
         const found = await api.orders({ state, page });
+        next ??= found.next_since;
         listed.push(...found.orders);
         if (!found.more) break;
       }
@@ -185,18 +244,7 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
     }
 
     await saveSummaries(db, listed, stamp());
-    await mapLimit([...toFetch], concurrency, async (id) => {
-      try {
-        await saveDetail(db, await api.order(id), stamp());
-      } catch (error) {
-        // Si la PC ya no lo entrega a este usuario, se quita de la copia.
-        if (error instanceof ApiError && error.kind === 'not_found') {
-          await db.run('DELETE FROM cache_orders WHERE id = ?', [id]);
-        } else {
-          throw error;
-        }
-      }
-    });
+    await mapLimit([...toFetch], concurrency, (id) => refreshDetail(db, api, id, stamp()));
 
     // Entregados y cancelados de hace más de 30 días salen de la copia: la PC los conserva todos.
     await db.run(
@@ -204,7 +252,7 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
       [new Date(now().getTime() - KEEP_CLOSED_MS).toISOString()],
     );
 
-    await saveLastSync(db, stamp());
+    await finishPull(db, stamp(), next, stamp());
     result.pulled = true;
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;

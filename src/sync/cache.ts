@@ -11,6 +11,7 @@ import type {
   ProductionStage,
   ReadyOrder,
 } from '../api/types';
+import { FULL_SYNC_KEY, SYNC_SINCE_KEY } from '../db/local';
 import type { Db } from '../db/types';
 import { addDays } from '../format';
 
@@ -157,6 +158,8 @@ export async function clearCache(db: Db): Promise<void> {
     await db.run('DELETE FROM cache_orders');
     await db.run('DELETE FROM cache_clients');
     await db.run('DELETE FROM cache_config');
+    // Sin copia, la siguiente vuelta tiene que ser completa.
+    await db.run('DELETE FROM local_meta WHERE key IN (?, ?)', [SYNC_SINCE_KEY, FULL_SYNC_KEY]);
   });
 }
 

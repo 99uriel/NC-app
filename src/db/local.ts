@@ -69,3 +69,5 @@ export const SERVER_URL_KEY = 'server_url';
 export const LAST_USER_KEY = 'last_user';
 export const CACHE_USER_KEY = 'cache_user_id';
 export const LAST_SYNC_KEY = 'last_sync_at';
+export const SYNC_SINCE_KEY = 'sync_since';
+export const FULL_SYNC_KEY = 'full_sync_at';

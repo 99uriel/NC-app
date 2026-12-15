@@ -151,7 +151,7 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
       return (await request('GET', 'home')) as HomeData;
     },
     async orders(query: OrderQuery = {}): Promise<OrderList> {
-      return (await request('GET', `orders${queryString({ q: query.q, state: query.state, page: query.page })}`)) as OrderList;
+      return (await request('GET', `orders${queryString({ q: query.q, state: query.state, page: query.page, since: query.since })}`)) as OrderList;
     },
     async order(id: number): Promise<OrderDetail> {
       return (await request('GET', `orders/${id}`)) as OrderDetail;

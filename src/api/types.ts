@@ -47,11 +47,14 @@ export interface OrderSummary {
   name: string;
   summary: string | null;
   locations: string | null;
+  version?: number;
 }
 
 export interface OrderList {
   orders: OrderSummary[];
   more: boolean;
+  // Sello de la PC para pedir solo lo que cambie después (ya trae un margen de 2 minutos).
+  next_since?: string;
 }
 
 // GET sales/balances: pedidos no cancelados con saldo, agrupados por clienta.
@@ -149,6 +152,8 @@ export interface OrderQuery {
   q?: string;
   state?: string;
   page?: number;
+  // Solo pedidos que cambiaron después de este sello de la PC, en cualquier estado.
+  since?: string;
 }
 
 export type LocationKind = 'pending' | 'ready' | 'other';
