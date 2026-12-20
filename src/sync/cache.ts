@@ -11,8 +11,8 @@ import type {
   ProductionStage,
   ReadyOrder,
 } from '../api/types';
-import { FULL_SYNC_KEY, SYNC_SINCE_KEY } from '../db/local';
-import type { Db } from '../db/types';
+import { FULL_SYNC_KEY, LAST_SYNC_KEY, SYNC_SINCE_KEY } from '../db/local';
+import type { Db, SqlValue } from '../db/types';
 import { addDays } from '../format';
 
 export const PAGE_SIZE = 50;
@@ -48,13 +48,19 @@ interface Row {
   due_at: string;
   created_at: string;
   name: string;
-  name_normalized: string;
-  phone: string | null;
   summary: string | null;
   locations: string | null;
 }
 
-const LIST_COLUMNS = 'id, folio, state, due_local, due_at, created_at, name, name_normalized, phone, summary, locations';
+const LIST_COLUMNS = 'id, folio, state, due_local, due_at, created_at, name, summary, locations';
+
+const OPEN = "state NOT IN ('delivered', 'cancelled')";
+const PENDING = `${OPEN} AND state <> 'ready'`;
+// La PC envía ISO 8601 con hasta seis decimales. Date.parse trunca a milisegundos,
+// mientras SQLite redondea; se conserva la misma precisión antes de comparar.
+const DUE_INSTANT = `julianday(CASE WHEN substr(due_at, 20, 5) GLOB '.[0-9][0-9][0-9][0-9]'
+  THEN substr(due_at, 1, 23) || ltrim(substr(due_at, 24), '0123456789') ELSE due_at END)`;
+const LATE = `${DUE_INSTANT} < julianday(?)`;
 
 function toSummary(row: Row, now: Date): OrderSummary {
   return {
@@ -72,25 +78,27 @@ function toSummary(row: Row, now: Date): OrderSummary {
   };
 }
 
-async function allRows(db: Db): Promise<Row[]> {
-  return db.all<Row>(`SELECT ${LIST_COLUMNS} FROM cache_orders`);
-}
-
 // ---------- escritura ----------
 
+// 80 filas x 11 parámetros quedan por debajo del límite de 999 de SQLite antiguo.
+const SUMMARY_BATCH_SIZE = 80;
+
 export async function saveSummaries(db: Db, orders: OrderSummary[], nowIso: string): Promise<void> {
+  if (orders.length === 0) return;
   await db.transaction(async () => {
-    for (const o of orders) {
+    for (let start = 0; start < orders.length; start += SUMMARY_BATCH_SIZE) {
+      const batch = orders.slice(start, start + SUMMARY_BATCH_SIZE);
+      const placeholders = batch.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
       await db.run(
         `INSERT INTO cache_orders (id, folio, state, due_local, due_at, created_at, name, name_normalized,
                                    summary, locations, listed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES ${placeholders}
          ON CONFLICT(id) DO UPDATE SET folio = excluded.folio, state = excluded.state,
            due_local = excluded.due_local, due_at = excluded.due_at, created_at = excluded.created_at,
            name = excluded.name, name_normalized = excluded.name_normalized, summary = excluded.summary,
            locations = excluded.locations, listed_at = excluded.listed_at`,
-        [o.id, o.folio, o.state, o.due_local, o.due_at, o.created_at, o.name, normalizeName(o.name),
-          o.summary, o.locations, nowIso],
+        batch.flatMap((o) => [o.id, o.folio, o.state, o.due_local, o.due_at, o.created_at, o.name,
+          normalizeName(o.name), o.summary, o.locations, nowIso]),
       );
     }
   });
@@ -159,7 +167,7 @@ export async function clearCache(db: Db): Promise<void> {
     await db.run('DELETE FROM cache_clients');
     await db.run('DELETE FROM cache_config');
     // Sin copia, la siguiente vuelta tiene que ser completa.
-    await db.run('DELETE FROM local_meta WHERE key IN (?, ?)', [SYNC_SINCE_KEY, FULL_SYNC_KEY]);
+    await db.run('DELETE FROM local_meta WHERE key IN (?, ?, ?)', [SYNC_SINCE_KEY, FULL_SYNC_KEY, LAST_SYNC_KEY]);
   });
 }
 
@@ -184,70 +192,72 @@ export async function listOrders(
 ): Promise<{ orders: OrderSummary[]; more: boolean }> {
   const search = (query.q ?? '').trim();
   const state = query.state ?? 'all';
-  const tomorrow = addDays(ctx.today, 1);
-  const idMatch = /^(?:NC-)?(\d{1,12})$/i.exec(search);
-  const needle = normalizeName(search);
-
-  let rows = await allRows(db);
+  const where: string[] = [];
+  const params: SqlValue[] = [];
   if (search) {
-    rows = rows.filter(
-      (r) =>
-        r.name_normalized.includes(needle) ||
-        (r.phone !== null && r.phone.includes(search)) ||
-        (idMatch !== null && r.id === Number(idMatch[1])),
-    );
+    const idMatch = /^(?:NC-)?(\d{1,12})$/i.exec(search);
+    where.push('(instr(name_normalized, ?) > 0 OR instr(phone, ?) > 0 OR id = ?)');
+    params.push(normalizeName(search), search, idMatch ? Number(idMatch[1]) : null);
   }
-  rows = rows.filter((r) => {
-    const open = isOpen(r.state);
-    if (state === 'pending') return open && r.state !== 'ready';
-    if (state === 'unassigned') return open && r.state !== 'ready' && !r.locations;
-    if (state in STATE_GROUPS) return STATE_GROUPS[state].includes(r.state);
-    if (state === 'late') return isLate(r.state, r.due_at, ctx.now);
-    if (state === 'today') return open && r.due_local.slice(0, 10) === ctx.today;
-    if (state === 'tomorrow') return open && r.due_local.slice(0, 10) === tomorrow;
-    if (state === 'overdue') return open && r.due_local < ctx.today;
-    return true;
-  });
+  const now = ctx.now.toISOString();
+  if (state === 'pending') {
+    where.push(PENDING);
+  } else if (state === 'unassigned') {
+    where.push(`${PENDING} AND COALESCE(locations, '') = ''`);
+  } else if (Object.hasOwn(STATE_GROUPS, state)) {
+    const states = STATE_GROUPS[state];
+    where.push(`state IN (${states.map(() => '?').join(', ')})`);
+    params.push(...states);
+  } else if (state === 'late') {
+    where.push(`${OPEN} AND ${LATE}`);
+    params.push(now);
+  } else if (state === 'today' || state === 'tomorrow') {
+    const date = state === 'today' ? ctx.today : addDays(ctx.today, 1);
+    where.push(`${OPEN} AND due_local >= ? AND due_local < ?`);
+    params.push(date, addDays(date, 1));
+  } else if (state === 'overdue') {
+    where.push(`${OPEN} AND due_local < ?`);
+    params.push(ctx.today);
+  }
 
-  const rank = (r: Row) => (!isOpen(r.state) ? 2 : isLate(r.state, r.due_at, ctx.now) ? 0 : 1);
-  rows.sort((a, b) => {
-    if (rank(a) !== rank(b)) return rank(a) - rank(b);
-    if (rank(a) === 2 && a.created_at !== b.created_at) return a.created_at < b.created_at ? 1 : -1;
-    if (a.due_at !== b.due_at) return Date.parse(a.due_at) - Date.parse(b.due_at);
-    return a.id - b.id;
-  });
-
-  const page = Math.max(1, query.page ?? 1);
-  const window = rows.slice((page - 1) * PAGE_SIZE, (page - 1) * PAGE_SIZE + PAGE_SIZE + 1);
+  const offset = Math.max(0, Math.trunc(((query.page ?? 1) - 1) * PAGE_SIZE));
+  if (!Number.isSafeInteger(offset)) return { orders: [], more: false };
+  const window = await db.all<Row>(
+    `SELECT ${LIST_COLUMNS} FROM cache_orders
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ORDER BY CASE WHEN NOT (${OPEN}) THEN 2 WHEN ${LATE} THEN 0 ELSE 1 END,
+              CASE WHEN NOT (${OPEN}) THEN created_at END DESC, ${DUE_INSTANT}, id
+     LIMIT ? OFFSET ?`,
+    [...params, now, PAGE_SIZE + 1, offset],
+  );
   return { orders: window.slice(0, PAGE_SIZE).map((r) => toSummary(r, ctx.now)), more: window.length > PAGE_SIZE };
 }
 
 export async function homeFromCache(db: Db, ctx: CacheContext, timezone: string): Promise<HomeData> {
   const tomorrow = addDays(ctx.today, 1);
-  const open = (await allRows(db)).filter((r) => isOpen(r.state));
-  return {
-    metrics: {
-      pending: open.filter((r) => r.state !== 'ready').length,
-      today: open.filter((r) => r.due_local.slice(0, 10) === ctx.today).length,
-      tomorrow: open.filter((r) => r.due_local.slice(0, 10) === tomorrow).length,
-      overdue: open.filter((r) => r.due_local < ctx.today).length,
-      ready: open.filter((r) => r.state === 'ready').length,
-      late: open.filter((r) => isLate(r.state, r.due_at, ctx.now)).length,
-    },
-    day: ctx.today,
-    timezone,
-  };
+  const metrics = await db.first<HomeData['metrics']>(
+    `SELECT COUNT(CASE WHEN state <> 'ready' THEN 1 END) AS pending,
+            COUNT(CASE WHEN due_local >= ? AND due_local < ? THEN 1 END) AS today,
+            COUNT(CASE WHEN due_local >= ? AND due_local < ? THEN 1 END) AS tomorrow,
+            COUNT(CASE WHEN due_local < ? THEN 1 END) AS overdue,
+            COUNT(CASE WHEN state = 'ready' THEN 1 END) AS ready,
+            COUNT(CASE WHEN ${LATE} THEN 1 END) AS late
+     FROM cache_orders WHERE ${OPEN}`,
+    [ctx.today, tomorrow, tomorrow, addDays(tomorrow, 1), ctx.today, ctx.now.toISOString()],
+  );
+  return { metrics: metrics!, day: ctx.today, timezone };
 }
 
-export async function readyFromCache(db: Db): Promise<ReadyOrder[]> {
-  const rows = (await allRows(db)).filter((r) => r.state === 'ready');
-  rows.sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at) || a.id - b.id);
-  return rows.map((r) => ({ id: r.id, folio: r.folio, name: r.name }));
+export function readyFromCache(db: Db): Promise<ReadyOrder[]> {
+  return db.all<ReadyOrder>(`SELECT id, folio, name FROM cache_orders WHERE state = 'ready' ORDER BY ${DUE_INSTANT}, id`);
 }
 
 export async function agendaFromCache(db: Db, from: string, to: string, ctx: CacheContext): Promise<OrderSummary[]> {
-  const rows = (await allRows(db)).filter((r) => r.state !== 'cancelled' && r.due_local >= from && r.due_local < to);
-  rows.sort((a, b) => (a.due_local < b.due_local ? -1 : a.due_local > b.due_local ? 1 : a.id - b.id));
+  const rows = await db.all<Row>(
+    `SELECT ${LIST_COLUMNS} FROM cache_orders
+     WHERE state <> 'cancelled' AND due_local >= ? AND due_local < ? ORDER BY due_local, id`,
+    [from, to],
+  );
   return rows.map((r) => toSummary(r, ctx.now));
 }
 
@@ -284,7 +294,6 @@ export const knownClients = (db: Db) =>
 interface ClientRow {
   id: number;
   name: string;
-  name_normalized: string;
   phone: string | null;
   measurements: string | null;
 }
@@ -294,10 +303,10 @@ export async function searchClientsCache(db: Db, term: string): Promise<(ClientH
   const text = term.trim();
   const digits = text.replace(/\D/g, '');
   if (text.length < 2 || (/^\d/.test(text) && digits.length < 3)) return [];
-  const needle = normalizeName(text);
-  const rows = (await db.all<ClientRow>('SELECT id, name, name_normalized, phone, measurements FROM cache_clients'))
-    .filter((c) => c.name_normalized.includes(needle) || (digits.length >= 3 && (c.phone ?? '').includes(digits)))
-    .sort((a, b) => (a.name_normalized < b.name_normalized ? -1 : a.name_normalized > b.name_normalized ? 1 : a.id - b.id))
-    .slice(0, 10);
+  const rows = await db.all<ClientRow>(
+    `SELECT id, name, phone, measurements FROM cache_clients
+     WHERE instr(name_normalized, ?) > 0 OR instr(phone, ?) > 0 ORDER BY name_normalized, id LIMIT 10`,
+    [normalizeName(text), digits.length >= 3 ? digits : null],
+  );
   return rows.map((c) => ({ id: c.id, name: c.name, phone: c.phone ?? '', measurements: c.measurements }));
 }

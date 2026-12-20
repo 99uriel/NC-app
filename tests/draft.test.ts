@@ -78,13 +78,13 @@ describe('fecha de entrega (horario del taller)', () => {
 });
 
 describe('cuerpo del pedido', () => {
-  it('arma el pedido de una clienta nueva con la nota de medidas en el servicio y anticipo', () => {
-    expect(build(draft({ lines: [line('Ajuste de cintura', '1', '450', ' Cintura: 70 cm ')], notes: ' Urgente ' }))).toEqual({
+  it('arma el pedido de una clienta nueva con el detalle del servicio y anticipo', () => {
+    expect(build(draft({ lines: [line('Ajuste de cintura', '1', '450', ' Acabado a mano ')], notes: ' Cintura: 70 cm ' }))).toEqual({
       client: { id: null, name: 'Clienta Ficticia', phone: '8100000001', confirm_new: false },
-      items: [{ description: 'Ajuste de cintura', quantity: 1, unit_minor: 45000, catalog_id: 3, notes: 'Cintura: 70 cm' }],
+      items: [{ description: 'Ajuste de cintura', quantity: 1, unit_minor: 45000, catalog_id: 3, notes: 'Acabado a mano' }],
       garments: ['Prenda 1'],
       due_local: '2026-12-11T12:00',
-      notes: 'Urgente',
+      notes: 'Cintura: 70 cm',
       schedule_reason: '',
       location_id: null, // la ubicación se asigna después, en el detalle
       payment: { kind: 'advance', method: 'cash', amount_minor: 20000 },
@@ -113,7 +113,7 @@ describe('cuerpo del pedido', () => {
     fails(draft({ lines: [line('X', '101', '10')] }), /cantidad/);
     fails(draft({ lines: [line('X', '1', '10.999')] }), /precio/);
     fails(draft({ lines: [line('X', '1', '0')] }), /total/);
-    fails(draft({ lines: [line('X', '1', '10', 'x'.repeat(501))] }), /nota interna/);
+    fails(draft({ lines: [line('X', '1', '10', 'x'.repeat(501))] }), /detalle de cada servicio/);
     fails(draft({ advance: '0' }), /anticipo/);
     fails(draft({ advance: '450' }), /anticipo/); // todo el total es "Pago completo"
     fails(draft({ advance: '500' }), /anticipo/);

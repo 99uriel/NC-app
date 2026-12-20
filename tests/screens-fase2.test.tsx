@@ -68,7 +68,7 @@ function setup(over: Record<string, unknown> = {}, permissions: string[] = SALE,
     read: (call: (c: NcClient) => Promise<unknown>) => call(full as NcClient),
     can: (permission: string) => permissions.includes(permission),
     sync: { running: false, pending: 0, needsReview: 0, lastSync: null, error: null, version: 0 },
-    syncNow: jest.fn(),
+    syncNow: jest.fn(async () => {}),
     refreshQueue: jest.fn(async () => {}),
     ...over,
   };
@@ -91,14 +91,18 @@ const textOf = (node: ReactTestInstance) =>
   [node.props.children].flat(Infinity).filter((c) => typeof c === 'string' || typeof c === 'number').join('');
 const texts = (tree: ReactTestRenderer) => tree.root.findAllByType(Text).map(textOf).join(' | ');
 
-async function press(tree: ReactTestRenderer, label: string) {
+function button(tree: ReactTestRenderer, label: string) {
   let node: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === label) ?? null;
   if (!node) throw new Error(`No se encontró el botón "${label}"`);
   while (node && typeof node.props.onPress !== 'function') node = node.parent;
   if (!node) throw new Error(`"${label}" no se puede presionar`);
-  const target = node;
+  return node.props.onPress as () => void;
+}
+
+async function press(tree: ReactTestRenderer, label: string) {
+  const onPress = button(tree, label);
   await act(async () => {
-    await target.props.onPress();
+    onPress();
   });
 }
 
@@ -153,6 +157,7 @@ describe('Nuevo pedido', () => {
     const text = texts(tree);
     expect(text).toContain('lunes 7 de enero');
     expect(text).toContain('domingo cerrado');
+    expect(text).toContain('Los detalles del servicio pueden aparecer en tickets emitidos desde la PC.');
     for (const gone of ['Medidas', 'Motivo de horario especial', 'Ubicación de las prendas', 'Mesa de práctica', 'una por renglón']) {
       expect(text).not.toContain(gone);
     }
@@ -180,7 +185,8 @@ describe('Nuevo pedido', () => {
     const state = setup();
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
-    await type(tree, 'Nota 1', 'Largo: 90 cm');
+    await type(tree, 'Detalle del servicio 1', 'Acabado a mano');
+    await type(tree, 'Notas', 'Largo: 90 cm');
     await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
 
@@ -189,7 +195,8 @@ describe('Nuevo pedido', () => {
     expect(item.label).toBe('Clienta Ficticia · $300.00');
     const payload = JSON.parse(item.payload) as NewOrderPayload;
     expect(payload.client).toEqual({ id: null, name: 'Clienta Ficticia', phone: '8100000009', confirm_new: false });
-    expect(payload.items).toEqual([{ description: 'Bastilla', quantity: 1, unit_minor: 30000, catalog_id: 3, notes: 'Largo: 90 cm' }]);
+    expect(payload.items).toEqual([{ description: 'Bastilla', quantity: 1, unit_minor: 30000, catalog_id: 3, notes: 'Acabado a mano' }]);
+    expect(payload.notes).toBe('Largo: 90 cm');
     expect(payload.payment).toEqual({ kind: 'advance', method: 'cash', amount_minor: 15000 });
     expect(payload.due_local).toBe('2030-01-07T12:00');
     expect(payload.location_id).toBeNull();
@@ -209,6 +216,52 @@ describe('Nuevo pedido', () => {
     await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
     expect(mockRouter.replace).toHaveBeenCalledWith('/ticket/55');
+  });
+
+  it('si tocan dos veces y falla la conexión después de encolar, abre Pendientes una sola vez', async () => {
+    const refreshQueue = jest.fn().mockRejectedValue(new Error('No se pudo leer el conteo'));
+    const syncNow = jest.fn().mockRejectedValue(new Error('No se pudo confirmar la respuesta'));
+    setup({ refreshQueue, syncNow }, [...SALE, 'tickets.issue']);
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, '50 %');
+    const save = button(tree, 'Guardar pedido');
+    await act(async () => {
+      save();
+      save();
+    });
+    expect(await listOutbox(db, 1)).toHaveLength(1);
+    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
+  });
+
+  it('si ya está sin conexión, abre Pendientes antes de que termine el intento de sincronizar', async () => {
+    const syncNow = jest.fn(() => new Promise<void>(() => {}));
+    setup({ offline: true, syncNow }, [...SALE, 'tickets.issue']);
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, '50 %');
+    await press(tree, 'Guardar pedido');
+    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
+    expect(await listOutbox(db, 1)).toHaveLength(1);
+  });
+
+  it('la confirmación tardía no cambia de pantalla si ya se salió del formulario', async () => {
+    let finish = () => {};
+    const syncNow = jest.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    setup({ syncNow }, [...SALE, 'tickets.issue']);
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, '50 %');
+    await press(tree, 'Guardar pedido');
+    expect(syncNow).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+    mounted.splice(mounted.indexOf(tree), 1);
+    await act(async () => finish());
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(await listOutbox(db, 1)).toHaveLength(1);
   });
 
   it('si la PC no responde en 3 segundos, no se queda esperando: va a Pendientes', async () => {
@@ -307,6 +360,10 @@ describe('Nuevo pedido', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 400)); // espera la búsqueda
     });
+    expect(texts(tree)).toContain('Clienta Registrada · 8100000002');
+    await type(tree, 'Nombre de la clienta', 'Otra búsqueda');
+    expect(texts(tree)).not.toContain('Clienta Registrada · 8100000002');
+    await type(tree, 'Nombre de la clienta', 'Clienta Reg');
     await press(tree, 'Clienta Registrada · 8100000002');
     await type(tree, 'Servicio 1', 'Bastilla');
     await type(tree, 'Precio 1', '300');

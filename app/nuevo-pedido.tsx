@@ -1,7 +1,9 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { useRouter } from 'expo-router';
-import { CalendarDays, Clock } from 'lucide-react-native';
-import { useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import type { Href } from 'expo-router';
+import CalendarDays from 'lucide-react-native/icons/calendar-days';
+import Clock from 'lucide-react-native/icons/clock';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { Text } from '../src/components/Text';
@@ -89,39 +91,73 @@ function SmallButton({ label, onPress }: { label: string; onPress: () => void })
 
 export default function NuevoPedidoScreen() {
   const router = useRouter();
-  const { user, day, timezone, db, can, read, refreshQueue, syncNow } = useAuth();
+  const { user, day, timezone, db, can, read, refreshQueue, syncNow, offline } = useAuth();
   const today = day ?? dayInZone(new Date(), timezone);
   const [draft, setDraft] = useState<OrderDraft>(() => emptyDraft(today));
   const [requestKey] = useState(() => makeRequestKey());
   const [problem, setProblem] = useState<{ field: DraftField; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const focused = useRef(false);
+  const savedRoute = useRef<Href | null>(null);
   const scroll = useRef<ScrollView>(null);
   const spots = useRef<Partial<Record<DraftField, number>>>({});
+
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    const route = savedRoute.current;
+    if (route) {
+      savedRoute.current = null;
+      router.replace(route);
+    }
+    return () => {
+      focused.current = false;
+    };
+  }, [router]));
+
   // Al corregir algo se quita el aviso.
   const set = (patch: Partial<OrderDraft>) => {
+    if (saving.current) return;
     setProblem(null);
     setDraft((d) => ({ ...d, ...patch }));
   };
 
+  const allowed = canRegisterSale(can);
   // Servicios: de la PC o, sin conexión, de la última copia.
-  const { data: config } = useLoad(() => read((c) => c.config(), (d) => readConfig(d)), 'config');
-  const { data: known } = useLoad(async () => (db ? knownClients(db) : []), 'known');
+  const { data: config } = useLoad(
+    async () => (allowed ? read((c) => c.config(), (d) => readConfig(d)) : null),
+    allowed ? 'config' : 'sin-permiso',
+    { offline, reconnect: syncNow },
+  );
+  const { data: known } = useLoad(async () => (allowed && db ? knownClients(db) : []), allowed ? 'known' : 'sin-permiso');
+  const catalog = useMemo(
+    () => (config?.catalog ?? []).filter((entry) => entry.active).map((entry) => ({ entry, name: normalizeName(entry.name) })),
+    [config?.catalog],
+  );
 
-  const term = useDebounced(draft.clientId === null ? draft.clientName.trim() : '', 350);
-  const { data: hits } = useLoad(async () => {
-    if (term.length < 2) return [];
-    return read(
-      async (c) => {
-        const found = await c.searchClients(term);
-        if (db) await saveClients(db, found, new Date().toISOString());
-        return found;
-      },
-      (d) => searchClientsCache(d, term),
+  const { clientId, clientName, clientPhone } = draft;
+  const query = clientId === null ? clientName.trim() : '';
+  const term = useDebounced(query, 350);
+  const { data: results } = useLoad(async () => {
+    if (!allowed || term.length < 2) return null;
+    const result = await read(
+      async (c) => ({ hits: await c.searchClients(term), fromCache: false }),
+      async (d) => ({ hits: await searchClientsCache(d, term), fromCache: true }),
     );
-  }, term);
+    if (!result.fromCache && db && result.hits.length) {
+      void saveClients(db, result.hits, new Date().toISOString()).catch(() => undefined);
+    }
+    return { term, hits: result.hits };
+  }, allowed ? term : 'sin-permiso', { offline });
+  const hits = results?.term === query ? results.hits : null;
+  const duplicate = useMemo(() => {
+    if (!query && !clientPhone) return false;
+    const searched = hits?.map(({ name, phone }) => ({ name_normalized: normalizeName(name), phone })) ?? [];
+    return looksDuplicate({ clientId, clientName, clientPhone }, [...(known ?? []), ...searched], normalizeName);
+  }, [clientId, clientName, clientPhone, hits, known, query]);
 
-  if (!canRegisterSale(can)) {
+  if (!allowed) {
     return (
       <Screen>
         <ScreenHeader title="Nuevo pedido" back />
@@ -134,13 +170,7 @@ export default function NuevoPedidoScreen() {
     );
   }
 
-  const duplicate = looksDuplicate(
-    draft,
-    [...(known ?? []), ...(hits ?? []).map((h) => ({ name_normalized: normalizeName(h.name), phone: h.phone }))],
-    normalizeName,
-  );
   const total = draftTotal(draft);
-  const catalog = (config?.catalog ?? []).filter((entry) => entry.active);
   const hours = quickHours(draft.dueDay);
   const otherHour = draft.dueTime !== '' && !hours.includes(draft.dueTime);
 
@@ -155,8 +185,8 @@ export default function NuevoPedidoScreen() {
   // Servicio predictivo: con 2 letras o más sugiere los del catálogo que las contienen.
   const suggestions = (text: string) => {
     const needle = normalizeName(text);
-    if (needle.length < 2 || catalog.some((entry) => entry.name === text)) return [];
-    return catalog.filter((entry) => normalizeName(entry.name).includes(needle)).slice(0, 6);
+    if (needle.length < 2 || catalog.some(({ entry }) => entry.name === text)) return [];
+    return catalog.filter(({ name }) => name.includes(needle)).slice(0, 6).map(({ entry }) => entry);
   };
 
   // Calendario y reloj del teléfono. Se leen con la hora local del celular.
@@ -181,7 +211,8 @@ export default function NuevoPedidoScreen() {
   };
 
   async function save() {
-    if (!db || !user) return;
+    if (!db || !user || saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -190,19 +221,37 @@ export default function NuevoPedidoScreen() {
       }
       const payload = buildPayload(draft, { catalog: config?.catalog ?? [], now: new Date(), timezone, requestKey });
       await enqueueOrder(db, user.id, payload, orderLabel(payload), new Date().toISOString());
-      await refreshQueue();
-      // Si la PC lo recibe en 3 s, se abre el ticket para mandarlo; si no, queda en Pendientes y se
-      // sigue enviando solo. Ya está guardado: esperar más solo invita a capturarlo dos veces.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([syncNow(false), new Promise((resolve) => (timer = setTimeout(resolve, SEND_WAIT_MS)))]);
-      clearTimeout(timer);
-      const orderId = can('tickets.issue') ? await sentOrderId(db, payload.request_key) : null;
-      router.replace(orderId ? `/ticket/${orderId}` : '/pendientes');
     } catch (e) {
       if (e instanceof DraftError && e.field) fail(e.field, e.message);
       else setError(e instanceof DraftError ? e.message : errorText(e));
+      saving.current = false;
       setBusy(false);
+      return;
     }
+
+    // El pedido ya está guardado. Si la PC no lo confirma a tiempo, se muestra en Pendientes.
+    void refreshQueue().catch(() => undefined);
+    const openSaved = (route: Href) => {
+      if (focused.current) router.replace(route);
+      else savedRoute.current = route;
+    };
+    if (offline || !can('tickets.issue')) {
+      void syncNow(false).catch(() => undefined);
+      openSaved('/pendientes');
+      return;
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const confirm = async () => {
+      await syncNow(false);
+      return sentOrderId(db, requestKey);
+    };
+    const orderId = await Promise.race([
+      confirm(),
+      new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), SEND_WAIT_MS))),
+    ]).catch(() => null);
+    clearTimeout(timer);
+    openSaved(orderId ? `/ticket/${orderId}` : '/pendientes');
   }
 
   return (
@@ -278,6 +327,7 @@ export default function NuevoPedidoScreen() {
           ) : null}
 
           <Section title="Servicios" field="services" problem={problem} onY={remember}>
+            <Text className="mb-2 text-xs text-cafe/70">Los detalles del servicio pueden aparecer en tickets emitidos desde la PC. Usa Notas del taller para las medidas.</Text>
             {draft.lines.map((line, index) => (
               <View key={index} className="mb-2 rounded-lg border border-dorado/60 p-2">
                 <Input
@@ -318,10 +368,10 @@ export default function NuevoPedidoScreen() {
                 </View>
                 <View className="mt-2">
                   <Input
-                    accessibilityLabel={`Nota ${index + 1}`}
+                    accessibilityLabel={`Detalle del servicio ${index + 1}`}
                     value={line.notes}
                     onChangeText={(notes) => setLine(index, { notes })}
-                    placeholder="Nota interna: medidas, detalles (opcional)"
+                    placeholder="Detalle del servicio (opcional)"
                     multiline
                     maxLength={500}
                   />
@@ -420,7 +470,7 @@ export default function NuevoPedidoScreen() {
             </View>
           </Section>
 
-          <Section title="Notas" field="notes" problem={problem} onY={remember}>
+          <Section title="Notas del taller" field="notes" problem={problem} onY={remember}>
             <Input accessibilityLabel="Notas" value={draft.notes} onChangeText={(notes) => set({ notes })} multiline maxLength={1000} />
           </Section>
 

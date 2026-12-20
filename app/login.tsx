@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput } from 'react-native';
 import { Text } from '../src/components/Text';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,6 +12,7 @@ export default function LoginScreen() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   if (status === 'loading') {
@@ -25,6 +26,8 @@ export default function LoginScreen() {
   const shownAddress = address ?? serverUrl ?? '';
 
   async function submit() {
+    if (submitting.current || !ready) return;
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -32,6 +35,7 @@ export default function LoginScreen() {
     } catch (e) {
       setError(errorText(e));
     } finally {
+      submitting.current = false;
       setPassword('');
       setBusy(false);
     }
@@ -95,7 +99,11 @@ export default function LoginScreen() {
           </Pressable>
 
           {lastUserName ? (
-            <Pressable onPress={loginOffline} className="mt-3 items-center rounded-lg border border-cafe py-3">
+            <Pressable
+              onPress={() => { if (!submitting.current) loginOffline(); }}
+              disabled={busy}
+              accessibilityState={{ disabled: busy }}
+              className={`mt-3 items-center rounded-lg border border-cafe py-3 ${busy ? 'opacity-50' : ''}`}>
               <Text className="text-base font-semibold text-cafe">Seguir sin conexión como {lastUserName}</Text>
               <Text className="text-xs text-cafe/60">Solo la copia del celular. Se envía al volver al Wi-Fi.</Text>
             </Pressable>

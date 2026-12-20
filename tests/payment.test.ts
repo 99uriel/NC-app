@@ -6,7 +6,7 @@ import { ApiError } from '../src/api/errors';
 import { buildPayment } from '../src/orders/payment';
 import { syncAll } from '../src/sync/engine';
 import type { SyncApi } from '../src/sync/engine';
-import { listPending, pendingFor, savePending, sendPayment } from '../src/sync/payments';
+import { clearPending, listPending, pendingFor, savePending, sendPayment } from '../src/sync/payments';
 import { createFakePc } from './helpers/fakePc';
 import { createTestDb } from './helpers/testDb';
 
@@ -95,7 +95,7 @@ describe('cobro sin duplicados', () => {
 
     // La app reintenta al sincronizar: misma clave, mismo cuerpo.
     const api = {
-      me: async () => ({}),
+      me: async () => ({ user: { id: 1 } }),
       addPayment: pc.addPayment,
       config: jest.fn(),
       orders: jest.fn(),
@@ -120,7 +120,7 @@ describe('cobro sin duplicados', () => {
     await savePending(db, item);
     const offline = { addPayment: async () => { throw new ApiError('timeout', null, 'lento'); } };
     expect((await sendPayment(db, offline, item, NOW)).status).toBe('pending');
-    const api = { me: async () => ({}), ...offline } as unknown as SyncApi;
+    const api = { me: async () => ({ user: { id: 1 } }), ...offline } as unknown as SyncApi;
     const sync = await syncAll({ db, api, userId: 1, pull: false });
     expect(sync.stoppedBy).toBe('offline');
     expect(await listPending(db, 1)).toHaveLength(1);
@@ -138,7 +138,7 @@ describe('cobro sin duplicados', () => {
     expect((await pendingFor(db, 1, 7))?.error).toMatch(/cambió/);
 
     const addPayment = jest.fn(pc.addPayment);
-    const api = { me: async () => ({}), addPayment } as unknown as SyncApi;
+    const api = { me: async () => ({ user: { id: 1 } }), addPayment } as unknown as SyncApi;
     await syncAll({ db, api, userId: 1, pull: false });
     expect(addPayment).not.toHaveBeenCalled();
   });
@@ -148,5 +148,36 @@ describe('cobro sin duplicados', () => {
     const pc = createFakePc(60000);
     await savePending(db, pendingOf(pc));
     expect(await listPending(db, 2)).toEqual([]);
+  });
+
+  it('una captura concurrente de otra cuenta no sobrescribe el cobro en cola', async () => {
+    const db = await createTestDb();
+    const item = pendingOf(createFakePc(60000));
+    await savePending(db, item);
+    await expect(savePending(db, { ...item, userId: 2 })).rejects.toMatchObject({ kind: 'conflict' });
+    expect(await pendingFor(db, 1, item.orderId)).toEqual(item);
+  });
+
+  it.each(['sent', 'failed'] as const)('una respuesta %s anterior deja intacta la nueva captura', async (status) => {
+    const db = await createTestDb();
+    const pc = createFakePc(60000);
+    const item = pendingOf(pc);
+    await savePending(db, item);
+    let resume!: () => void;
+    const paused = new Promise<void>((resolve) => { resume = resolve; });
+    const original = sendPayment(db, { addPayment: async () => {
+      await paused;
+      if (status === 'failed') throw new ApiError('conflict', 409, 'cambió');
+      return pc.order();
+    } }, item, NOW);
+
+    await clearPending(db, item.orderId, item);
+    const replacement = { ...item, payload: { ...item.payload, request_key: 'nc-cobro-prueba-0002' } };
+    await savePending(db, replacement);
+    await clearPending(db, item.orderId, item); // descartar desde un aviso anterior tampoco la quita
+    resume();
+
+    expect((await original).status).toBe(status);
+    expect(await pendingFor(db, item.userId, item.orderId)).toEqual(replacement);
   });
 });

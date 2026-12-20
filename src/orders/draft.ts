@@ -20,7 +20,7 @@ export interface DraftLine {
   description: string;
   quantity: string;
   price: string; // pesos, como se escribe: "450" o "450.50"
-  notes: string; // nota interna del servicio: medidas y detalles para el taller
+  notes: string; // detalle que puede aparecer en el ticket de la PC
 }
 
 export interface OrderDraft {
@@ -140,7 +140,7 @@ export function buildPayload(draft: OrderDraft, ctx: BuildContext): NewOrderPayl
       throw services('La cantidad de cada servicio debe ser de 1 a 100.');
     }
     if (line.unit === null) throw services('Revisa el precio de los servicios: usa pesos con hasta dos decimales.');
-    if (line.notes.length > 500) throw services('La nota interna de cada servicio admite hasta 500 letras.');
+    if (line.notes.length > 500) throw services('El detalle de cada servicio admite hasta 500 letras.');
     const catalog = ctx.catalog.find((entry) => entry.name === line.description);
     return { description: line.description, quantity: line.quantity, unit_minor: line.unit, catalog_id: catalog?.id ?? null, notes: line.notes };
   });
@@ -169,8 +169,8 @@ export function buildPayload(draft: OrderDraft, ctx: BuildContext): NewOrderPayl
   const notes = draft.notes.trim();
   if (notes.length > 1000) throw new DraftError('Las observaciones admiten hasta 1,000 letras.', 'notes');
 
-  // Sin medidas de la clienta ni ubicación: las medidas van en la nota de cada servicio y la
-  // ubicación se asigna después, desde el detalle del pedido.
+  // Las medidas se pueden anotar en las observaciones del taller. La ubicación se asigna
+  // después, desde el detalle del pedido.
   return {
     client: { id: draft.clientId, name, phone, confirm_new: draft.confirmNew },
     items,

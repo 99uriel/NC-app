@@ -1,8 +1,9 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { Text } from '../../src/components/Text';
 
+import { ApiError } from '../../src/api/errors';
 import type { OrderDetail, PaymentMethod } from '../../src/api/types';
 import { errorText, useAuth } from '../../src/auth/AuthProvider';
 import { Card, Chip, ErrorBox, Loading, Screen, ScreenHeader } from '../../src/components/ui';
@@ -33,25 +34,30 @@ function Row({ label, value, tone }: { label: string; value: string; tone?: 'vin
 export default function CobroScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
-  const { user, db, timezone, can, read, request, refreshQueue, sync } = useAuth();
+  const { user, db, timezone, can, read, request, refreshQueue, sync, offline, syncNow } = useAuth();
+  const allowed = can('payments.create');
   const { data, error, loading, refreshing, reload, retry } = useLoad(
-    () => read((c) => c.order(orderId), (d, ctx) => orderFromCache(d, orderId, ctx)),
-    orderId,
+    async () => (allowed ? read((c) => c.order(orderId), (d, ctx) => orderFromCache(d, orderId, ctx)) : null),
+    allowed ? orderId : 'sin-permiso',
+    { refresh: sync.version, offline, reconnect: syncNow },
+  );
+  const { data: pending, loading: pendingLoading, error: pendingError, reload: reloadPending } = useLoad(
+    async () => (allowed && db && user ? pendingFor(db, user.id, orderId) : null),
+    allowed ? orderId : 'sin-permiso',
     { refresh: sync.version },
   );
-  const { data: pending } = useLoad(async () => (db && user ? pendingFor(db, user.id, orderId) : null), orderId, {
-    refresh: sync.version,
-  });
   const [updated, setUpdated] = useState<OrderDetail | null>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [reference, setReference] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
 
-  const order = updated && data && updated.version >= data.version ? updated : (data ?? updated);
+  const latest = updated?.id === orderId ? updated : null;
+  const order = latest && (!data || latest.version >= data.version) ? latest : data;
 
-  if (!can('payments.create')) {
+  if (!allowed) {
     return (
       <Screen>
         <ScreenHeader title="Registrar cobro" back />
@@ -86,41 +92,61 @@ export default function CobroScreen() {
     const result = await request((c) => sendPayment(db, c, item, new Date().toISOString()));
     if (result.status === 'sent') {
       setUpdated(result.order);
-      setAmount('');
-      setReference('');
       setMessage(`Cobro registrado en la PC: ${money(item.payload.amount_minor)}.`);
     } else if (result.status === 'pending') {
       setMessage('Sin conexión con la PC. El cobro quedó guardado en el celular y se confirma solo al volver la conexión, sin duplicarse.');
     } else {
       setMessage(`La PC no aceptó el cobro: ${result.error.message}`);
     }
-    await refreshQueue();
+  }
+
+  function updatePending() {
+    reloadPending();
+    void refreshQueue().catch(() => undefined);
   }
 
   async function save() {
-    if (!db || !user || !order) return;
+    if (!db || !user || !order || saving.current) return;
+    saving.current = true;
     setBusy(true);
     setMessage(null);
+    let queued = false;
     try {
       const payload = buildPayment(order, { amount, method, reference }, makeRequestKey());
       const item: PendingPayment = { userId: user.id, orderId, folio: order.folio, payload };
       // Primero se guarda en el celular: así un reintento nunca crea un segundo cobro.
       await savePending(db, item);
+      queued = true;
+      setAmount('');
+      setReference('');
       await send(item);
     } catch (e) {
-      setMessage(e instanceof DraftError ? e.message : errorText(e));
+      if (queued) {
+        setMessage('El cobro quedó guardado en el celular y falta confirmarlo con la PC.');
+      } else if (e instanceof ApiError && e.kind === 'conflict') {
+        reloadPending();
+        setMessage(e.message);
+      } else {
+        setMessage(e instanceof DraftError ? e.message : errorText(e));
+      }
     } finally {
+      if (queued) updatePending();
+      saving.current = false;
       setBusy(false);
     }
   }
 
   async function retryPending(item: PendingPayment) {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     try {
       await send(item);
     } catch (e) {
       setMessage(errorText(e));
     } finally {
+      updatePending();
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -132,9 +158,19 @@ export default function CobroScreen() {
         text: 'Descartar',
         style: 'destructive',
         onPress: async () => {
-          if (!db) return;
-          await clearPending(db, orderId);
-          await refreshQueue();
+          if (!db || !user || saving.current) return;
+          saving.current = true;
+          setBusy(true);
+          try {
+            await clearPending(db, orderId, item);
+            setMessage(null);
+          } catch (e) {
+            setMessage(errorText(e));
+          } finally {
+            updatePending();
+            saving.current = false;
+            setBusy(false);
+          }
         },
       },
     ]);
@@ -148,7 +184,10 @@ export default function CobroScreen() {
       <ScrollView
         contentContainerClassName="px-5 pb-16"
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}>
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => {
+          reload();
+          reloadPending();
+        }} />}>
         <Card>
           <Row label="Total" value={money(order.total_minor ?? 0)} />
           <Row label="Pagado" value={money(order.paid_minor ?? 0)} />
@@ -165,7 +204,7 @@ export default function CobroScreen() {
             {pending.error ? <Text className="mt-1 text-xs text-amber-900">{pending.error}</Text> : null}
             <View className="mt-2 flex-row gap-3">
               {pending.error ? (
-                <Pressable onPress={() => discard(pending)} className="rounded-lg border border-red-800 px-3 py-1.5">
+                <Pressable onPress={() => discard(pending)} disabled={busy} className="rounded-lg border border-red-800 px-3 py-1.5">
                   <Text className="text-sm font-semibold text-red-800">Descartar</Text>
                 </Pressable>
               ) : (
@@ -175,6 +214,10 @@ export default function CobroScreen() {
               )}
             </View>
           </View>
+        ) : pendingError ? (
+          <ErrorBox message={pendingError} />
+        ) : pendingLoading ? (
+          <Loading />
         ) : open ? (
           <View className="mt-3">
             <Text className="mb-1 text-sm font-semibold text-cafe">Importe</Text>
@@ -183,12 +226,13 @@ export default function CobroScreen() {
               className="rounded-lg border border-dorado bg-crema px-3 py-2.5 text-cafe"
               value={amount}
               onChangeText={setAmount}
+              editable={!busy}
               placeholder="Pesos"
               placeholderTextColor="#392B2480"
               keyboardType="decimal-pad"
               maxLength={12}
             />
-            <Pressable onPress={() => setAmount(pesos(balance))} className="mt-2 self-start rounded-lg border border-cafe px-3 py-1.5">
+            <Pressable onPress={() => setAmount(pesos(balance))} disabled={busy} className="mt-2 self-start rounded-lg border border-cafe px-3 py-1.5">
               <Text className="text-sm font-semibold text-cafe">Liquidar saldo ({money(balance)})</Text>
             </Pressable>
             <View className="mt-3 flex-row">
@@ -202,6 +246,7 @@ export default function CobroScreen() {
               className="rounded-lg border border-dorado bg-crema px-3 py-2.5 text-cafe"
               value={reference}
               onChangeText={setReference}
+              editable={!busy}
               placeholder="Folio de la transferencia"
               placeholderTextColor="#392B2480"
               maxLength={120}

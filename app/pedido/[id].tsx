@@ -1,5 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Check, MapPin, QrCode } from 'lucide-react-native';
+import Check from 'lucide-react-native/icons/check';
+import MapPin from 'lucide-react-native/icons/map-pin';
+import QrCode from 'lucide-react-native/icons/qr-code';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 
@@ -88,13 +90,19 @@ export default function PedidoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
   const router = useRouter();
-  const { read, request, db, timezone, can } = useAuth();
+  const { read, request, db, timezone, can, offline, syncNow } = useAuth();
+  const [placing, setPlacing] = useState(false);
+  const loadLocations = placing && can('locations.move');
   const { data: order, error, loading, refreshing, reload, retry } = useLoad(
     () => read((c) => c.order(orderId), (d, ctx) => orderFromCache(d, orderId, ctx)),
     orderId,
+    { offline, reconnect: syncNow },
   );
-  const { data: config } = useLoad(() => read((c) => c.config(), (d) => readConfig(d)), 'config');
-  const [placing, setPlacing] = useState(false);
+  const { data: config, loading: loadingLocations, error: locationsError, retry: retryLocations } = useLoad(
+    async () => (loadLocations ? read((c) => c.config(), (d) => readConfig(d)) : null),
+    loadLocations ? 'config' : 'cerrado',
+    { offline: loadLocations && offline, reconnect: syncNow },
+  );
   const [moving, setMoving] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
 
@@ -175,7 +183,7 @@ export default function PedidoScreen() {
             </Pressable>
           </View>
         </Rise>
-        {placing ? (
+        {placing && canPlace ? (
           <View className="mt-3 flex-row flex-wrap gap-y-2">
             {spots.map((spot) => (
               <Chip
@@ -185,7 +193,14 @@ export default function PedidoScreen() {
                 onPress={() => void place(spot.id)}
               />
             ))}
-            {spots.length === 0 ? <Text className="text-sm text-cafe/70">No hay ubicaciones activas. Se dan de alta en la PC.</Text> : null}
+            {loadingLocations ? <Text className="text-sm text-cafe/70">Cargando ubicaciones…</Text> : null}
+            {locationsError ? (
+              <Pressable onPress={retryLocations} accessibilityRole="button">
+                <Text className="text-sm text-red-800">{locationsError} Toca para reintentar.</Text>
+              </Pressable>
+            ) : !loadingLocations && spots.length === 0 ? (
+              <Text className="text-sm text-cafe/70">No hay ubicaciones activas. Se dan de alta en la PC.</Text>
+            ) : null}
           </View>
         ) : null}
         {moving ? <Text className="mt-2 text-sm text-cafe/70">Guardando en la PC…</Text> : null}

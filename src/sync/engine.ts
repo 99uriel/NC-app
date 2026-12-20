@@ -30,6 +30,8 @@ export interface SyncOptions {
   now?: () => Date;
   // Descarga lo nuevo después de subir. Falso: solo sube la cola.
   pull?: boolean;
+  // Primer envío de una sesión que el mismo cliente acaba de validar.
+  sessionVerified?: boolean;
   concurrency?: number;
   // Un detalle descargado hace menos que esto no se vuelve a pedir si el resumen no cambió.
   freshMs?: number;
@@ -68,13 +70,20 @@ export async function claimCache(db: Db, userId: number): Promise<void> {
 
 async function mapLimit<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
-  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const item = items[next++];
-      await work(item);
+  let failure: { error: unknown } | undefined;
+  const count = Number.isFinite(limit) ? Math.max(1, Math.trunc(limit)) : 1;
+  const runners = Array.from({ length: Math.min(count, items.length) }, async () => {
+    while (!failure && next < items.length) {
+      try {
+        await work(items[next++]);
+      } catch (error) {
+        failure ??= { error };
+      }
     }
   });
+  // Una descarga en curso todavía puede escribir en SQLite después de un fallo.
   await Promise.all(runners);
+  if (failure) throw failure.error;
 }
 
 const signature = (o: Pick<OrderSummary, 'state' | 'due_local' | 'locations' | 'summary' | 'name'>) =>
@@ -132,27 +141,28 @@ async function finishPull(db: Db, at: string, next: string | undefined, fullAt: 
 }
 
 export async function syncAll(options: SyncOptions): Promise<SyncResult> {
-  const { db, api, userId, now = () => new Date(), pull = true, concurrency = 4, freshMs = 10 * 60 * 1000 } = options;
+  const { db, api, userId, now = () => new Date(), pull = true, sessionVerified = false,
+    concurrency = 4, freshMs = 10 * 60 * 1000 } = options;
   const result: SyncResult = { sent: 0, rejected: 0, conflicts: 0, payments: 0, expenses: 0, pulled: false, stoppedBy: null };
   const stamp = () => now().toISOString();
 
-  await claimCache(db, userId);
   // La PC anota el conteo en cada llamada: así la oficina sabe qué falta por llegar.
   const before = await queueReport(db, userId);
   api.reportQueue?.(before);
 
   // Valida la sesión y renueva el token CSRF que piden las escrituras.
-  try {
-    await api.me();
-  } catch (error) {
-    if (error instanceof ApiError && error.kind === 'unauthorized') throw error;
-    if (error instanceof ApiError) {
+  if (!sessionVerified) {
+    try {
+      const session = await api.me();
+      if (session.user.id !== userId) throw new ApiError('unauthorized', 401, 'La sesión pertenece a otro usuario.');
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.kind === 'unauthorized') throw error;
       result.stoppedBy = stopReason(error);
       result.error = error.message;
       return result;
     }
-    throw error;
   }
+  await claimCache(db, userId);
 
   // 1) Subir la cola, en orden.
   for (const item of await pendingItems(db, userId)) {

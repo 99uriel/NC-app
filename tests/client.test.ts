@@ -93,6 +93,24 @@ describe('cliente de la API de NC', () => {
     expect(error.kind).toBe('timeout');
   });
 
+  it('limita también el tiempo para leer la respuesta después de recibir las cabeceras', async () => {
+    const text = jest.fn(() => new Promise<string>(() => {}));
+    const fetchImpl = jest.fn().mockResolvedValue({ ok: true, status: 200, text });
+    const client = createClient({ baseUrl: BASE, fetchImpl, timeoutMs: 60_000 });
+
+    await expect(client.me(20)).rejects.toMatchObject({ kind: 'timeout' });
+    expect(text).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+
+  it('respeta el rechazo de sesión aunque la PC no termine de enviar su cuerpo', async () => {
+    const text = () => new Promise<string>(() => {});
+    const fetchImpl = jest.fn().mockResolvedValue({ ok: false, status: 401, text });
+    const client = createClient({ baseUrl: BASE, fetchImpl });
+
+    await expect(client.me(20)).rejects.toMatchObject({ kind: 'unauthorized', status: 401 });
+  });
+
   it('rechaza una respuesta sin usuario', () => {
     expect(() => parseSession({ nada: true })).toThrow(ApiError);
   });

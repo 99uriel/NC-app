@@ -1,14 +1,14 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { Text } from '../src/components/Text';
 
 import { errorText, useAuth } from '../src/auth/AuthProvider';
-import { Card, Screen, ScreenHeader } from '../src/components/ui';
+import { Card, Chip, Screen, ScreenHeader } from '../src/components/ui';
 import { dayInZone, longDay, money } from '../src/format';
 import { useLoad } from '../src/hooks/useLoad';
 import { DraftError, makeRequestKey } from '../src/orders/draft';
-import { buildExpense } from '../src/orders/expense';
+import { buildExpense, expenseName, EXPENSE_CATEGORIES, EXPENSE_METHODS } from '../src/orders/expense';
 import { clearPendingExpense, listPendingExpenses, savePendingExpense, sendExpense } from '../src/sync/expenses';
 import type { PendingExpense } from '../src/sync/expenses';
 
@@ -18,15 +18,19 @@ export default function GastoScreen() {
   const { user, db, day, timezone, can, request, refreshQueue, sync } = useAuth();
   const today = day ?? dayInZone(new Date(), timezone);
   const [category, setCategory] = useState('');
+  const [method, setMethod] = useState('');
+  const [concept, setConcept] = useState('');
   const [date, setDate] = useState(today);
   const [amount, setAmount] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { data: pending } = useLoad(async () => (db && user ? listPendingExpenses(db, user.id) : []), 'expenses', {
+  const saving = useRef(false);
+  const allowed = can('expenses.manage');
+  const { data: pending, reload: reloadPending } = useLoad(async () => (allowed && db && user ? listPendingExpenses(db, user.id) : []), allowed ? 'expenses' : 'sin-permiso', {
     refresh: sync.version,
   });
 
-  if (!can('expenses.manage')) {
+  if (!allowed) {
     return (
       <Screen>
         <ScreenHeader title="Registrar gasto" back />
@@ -50,40 +54,57 @@ export default function GastoScreen() {
     });
 
   async function save() {
-    if (!db || !user) return;
+    if (!db || !user || saving.current) return;
+    saving.current = true;
     setBusy(true);
     setMessage(null);
+    let queued = false;
     try {
-      const item: PendingExpense = { userId: user.id, payload: buildExpense({ category, date, amount }, today, makeRequestKey()) };
-      await savePendingExpense(db, item); // antes de enviar: un reintento no lo duplica
+      const payload = buildExpense({ category, method, concept, date, amount }, today, makeRequestKey());
+      const item: PendingExpense = { userId: user.id, payload };
+      await savePendingExpense(db, item);
+      queued = true;
+      setCategory('');
+      setMethod('');
+      setConcept('');
+      setAmount('');
       const result = await request((c) => sendExpense(db, c, item));
       if (result.status === 'sent') {
-        setCategory('');
-        setAmount('');
-        setMessage(`Gasto registrado en la PC: ${item.payload.category} · ${money(item.payload.amount_minor)}.`);
+        setMessage(`Gasto registrado en la PC: ${expenseName(payload)} · ${money(payload.amount_minor)}.`);
       } else if (result.status === 'pending') {
         setMessage('Sin conexión con la PC. El gasto quedó guardado en el celular y se envía solo al volver la conexión, sin duplicarse.');
       } else {
         setMessage(`La PC no aceptó el gasto: ${result.error.message}`);
       }
-      await refreshQueue();
     } catch (e) {
-      setMessage(e instanceof DraftError ? e.message : errorText(e));
+      setMessage(queued
+        ? 'El gasto quedó guardado en el celular y falta confirmarlo con la PC.'
+        : e instanceof DraftError ? e.message : errorText(e));
     } finally {
+      if (queued) {
+        reloadPending();
+        void refreshQueue().catch(() => undefined);
+      }
+      saving.current = false;
       setBusy(false);
     }
   }
 
   const discard = (item: PendingExpense) =>
-    Alert.alert('Descartar gasto', `Se borra del celular "${item.payload.category}". La PC no lo tiene.`, [
+    Alert.alert('Descartar gasto', `Se borra del celular "${expenseName(item.payload)}". La PC no lo tiene.`, [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Descartar',
         style: 'destructive',
         onPress: async () => {
           if (!db) return;
-          await clearPendingExpense(db, item.payload.request_key);
-          await refreshQueue();
+          try {
+            await clearPendingExpense(db, item.payload.request_key);
+            reloadPending();
+            void refreshQueue().catch(() => undefined);
+          } catch (e) {
+            setMessage(errorText(e));
+          }
         },
       },
     ]);
@@ -92,18 +113,36 @@ export default function GastoScreen() {
     <Screen bottom>
       <ScreenHeader title="Registrar gasto" subtitle="Gastos del taller para el reporte por periodo." back />
       <ScrollView contentContainerClassName="px-5 pb-16" keyboardShouldPersistTaps="handled">
-        <Text className="mb-1 text-sm font-semibold text-cafe">Concepto</Text>
+        <Text className="mb-1 text-sm font-semibold text-cafe">Categoría</Text>
+        <View className="flex-row flex-wrap gap-y-2">
+          {EXPENSE_CATEGORIES.map(([id, label]) => (
+            <Chip key={id} label={label} active={category === id} onPress={() => {
+              if (!saving.current) setCategory(id);
+            }} />
+          ))}
+        </View>
+        <Text className="mb-1 mt-4 text-sm font-semibold text-cafe">Forma de pago</Text>
+        <View className="flex-row flex-wrap gap-y-2">
+          {EXPENSE_METHODS.map(([id, label]) => (
+            <Chip key={id} label={label} active={method === id} onPress={() => {
+              if (!saving.current) setMethod(id);
+            }} />
+          ))}
+        </View>
+        <Text className="mt-2 text-xs text-cafe/70">Los gastos pagados con efectivo de la caja se anotan en el corte.</Text>
+        <Text className="mb-1 mt-4 text-sm font-semibold text-cafe">Concepto (opcional)</Text>
         <TextInput
           accessibilityLabel="Concepto del gasto"
           className="rounded-lg border border-dorado bg-crema px-3 py-2.5 text-cafe"
-          value={category}
-          onChangeText={setCategory}
+          value={concept}
+          onChangeText={setConcept}
+          editable={!busy}
           placeholder="Hilos, renta, luz…"
           placeholderTextColor="#392B2480"
-          maxLength={80}
+          maxLength={150}
         />
         <Text className="mb-1 mt-4 text-sm font-semibold text-cafe">Fecha</Text>
-        <Pressable onPress={pickDate} accessibilityLabel="Fecha del gasto" className="rounded-lg border border-dorado bg-crema px-3 py-2.5">
+        <Pressable onPress={pickDate} disabled={busy} accessibilityLabel="Fecha del gasto" className="rounded-lg border border-dorado bg-crema px-3 py-2.5">
           <Text className="text-cafe">{longDay(date)}</Text>
         </Pressable>
         <Text className="mb-1 mt-4 text-sm font-semibold text-cafe">Monto</Text>
@@ -112,6 +151,7 @@ export default function GastoScreen() {
           className="rounded-lg border border-dorado bg-crema px-3 py-2.5 text-cafe"
           value={amount}
           onChangeText={setAmount}
+          editable={!busy}
           placeholder="Pesos"
           placeholderTextColor="#392B2480"
           keyboardType="decimal-pad"
@@ -131,7 +171,7 @@ export default function GastoScreen() {
             {(pending ?? []).map((item) => (
               <View key={item.payload.request_key} className="mb-2 rounded-lg border border-amber-700/50 bg-amber-50 p-3">
                 <Text className="text-sm text-amber-900">
-                  {item.payload.category} · {money(item.payload.amount_minor)} · {item.payload.date}
+                  {expenseName(item.payload)} · {money(item.payload.amount_minor)} · {item.payload.date}
                 </Text>
                 {item.error ? (
                   <>
