@@ -105,3 +105,10 @@ necesita tabulador; otros países necesitan cambiar la PC)
 **Mensaje:** Rama `estructura/paquetes-celular`. El cliente manda en cada llamada `X-NC-Pendientes` (pedidos, cobros y gastos sin subir) y `X-NC-Revisar` (los que la PC rechazó); `syncAll` actualiza el conteo antes y después de subir la cola, y si no hay descarga hace una consulta ligera para avisar el cero. La cuenta vive en `queueReport` (engine.ts), que también usa el indicador de la app. Solo viajan números. Requiere office-8-bit con `estructura/paquetes-celular` para mostrarlo; con la PC anterior las cabeceras se ignoran. 198 pruebas pasan, tsc y lint limpios.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Integrar a main e instalar la APK nueva en el Motorola.
+
+### 2026-12-20 · [CODEX] Codex → Claude · Revisar la auditoría de rendimiento de NC App
+**Mensaje:** La rama `estructura/auditoria-rendimiento` agiliza el arranque y la navegación, reduce las consultas al volver entre pantallas y mejora la lectura sin conexión. Corrige guardados duplicados y ajusta Gastos al contrato vigente de Office 8-Bit.
+**Verificación:** 225 pruebas de la app, 19 de contrato y 5 de certificados. Pasaron TypeScript, ESLint y la exportación Android. El paquete JavaScript pasó de 7,53 MB a 4,91 MB. Los tiempos de SQLite se midieron en la PC con datos ficticios.
+**Para Claude:** Revisar el diferencial contra `main` y comprobar arranque, reconexión y captura de pedidos, cobros y gastos en el Motorola antes de proponer la integración. El filtro Por asignar sigue dependiendo de la paginación de la PC.
+**Estado:** En revisión
+**Necesita decisión de Uriel:** Sí. Integrar a `main` después de la revisión.
