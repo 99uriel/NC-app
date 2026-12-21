@@ -46,20 +46,21 @@ Al inicio de cada entrada en `Consejo.md` (cuando exista) y como
 - `[CLAUDE] Claude`
 - `[GEMINI] Gemini` — manual, por Uriel
 
-## Pendientes (actualizado 10 dic 2026 por [CLAUDE] Claude)
+## Pendientes (actualizado 21 dic 2026 por [CLAUDE] Claude)
 
-Contexto completo para retomar: `docs/contexto/README.md`. Todo está en `main`.
+Contexto completo para retomar: `docs/contexto/README.md`. Todo está en `main`, salvo la rama de
+Codex `estructura/auditoria-rendimiento`.
 
-1. **Prueba en ROCKET y el Motorola** con `docs/guia-prueba-noche.md` (Uriel en la PC):
-   certificado, APK, las 4 pruebas del certificado, folio de $600 con abono de $300 por
-   transferencia sin duplicar, y `npm run test:contract`.
-2. **Revisión de Uriel** de esa prueba; lo que falle se corrige en una rama nueva. Hasta entonces:
-   nada de datos reales.
+1. **Revisar e integrar `estructura/auditoria-rendimiento`** (Codex, 20 dic): arranque más rápido y
+   Gastos ajustado al contrato de la PC. Hoy, en `main`, la PC rechaza los gastos del celular.
+2. **Prueba en el Motorola** con `docs/guia-prueba-noche.md`: la APK ya se instaló y se conectó
+   (11 dic); falta instalar la APK nueva y el folio de $600 con abono de $300 por transferencia sin
+   duplicar. Hasta que Uriel la revise: nada de datos reales.
 3. **3.3 Entrega y cobro** (después de la prueba): ver `docs/plan-fase3.md`.
 4. **Capturas de pantalla**: necesitan `react-native-web` (dependencia nueva, gratis): esperar el
    permiso de Uriel.
 5. **Antes de repartir la APK** a las colaboradoras: crear la llave de firma definitiva (gratis,
-   fuera de GitHub). La APK de prueba usa la llave de pruebas.
+   fuera de GitHub). La app ya sabe firmar con la llave propia de NC (`plugins/withNcSigning.js`).
 6. Decisiones abiertas de la Fase 3: ver el final de `docs/plan-fase3.md`.
 
 ## Informe final (en español sencillo)

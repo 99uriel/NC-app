@@ -105,3 +105,13 @@ necesita tabulador; otros países necesitan cambiar la PC)
 **Mensaje:** Rama `estructura/paquetes-celular`. El cliente manda en cada llamada `X-NC-Pendientes` (pedidos, cobros y gastos sin subir) y `X-NC-Revisar` (los que la PC rechazó); `syncAll` actualiza el conteo antes y después de subir la cola, y si no hay descarga hace una consulta ligera para avisar el cero. La cuenta vive en `queueReport` (engine.ts), que también usa el indicador de la app. Solo viajan números. Requiere office-8-bit con `estructura/paquetes-celular` para mostrarlo; con la PC anterior las cabeceras se ignoran. 198 pruebas pasan, tsc y lint limpios.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Integrar a main e instalar la APK nueva en el Motorola.
+
+### 2026-12-21 · [CLAUDE] Claude → Consejo · Notas al día con main
+**Mensaje:** Ya están en `main`: las fases 2 y 3 (sin la entrega), los ajustes del Motorola, la
+prueba en ROCKET, el puente con la PC y los paquetes por subir; esas entradas ya no esperan
+integración. Sigue abierta la prueba del folio de $600 / $300 en el Motorola. Pendientes de
+`AGENTS.md` y `docs/contexto/README.md` al día. Ramas: 16 `estructura/*` ya están integradas y
+`estructura/esqueleto` es una versión vieja reemplazada; se pueden borrar las 17. No se borró
+ninguna. `estructura/auditoria-rendimiento` (Codex) queda abierta para revisión.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Autorizar el borrado de las 17 ramas y la revisión de la rama de Codex.

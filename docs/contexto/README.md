@@ -19,6 +19,10 @@ manda: la app reutiliza sus reglas (cobros, gastos, corte) y no tiene registros 
 
 ## Ramas (cada una sale de la anterior)
 
+> **Al 21 dic 2026:** todas estas ramas ya están en `main`, junto con los ajustes del Motorola, el
+> puente con la PC y los paquetes por subir. La única abierta es `estructura/auditoria-rendimiento`
+> (Codex), pendiente de revisar.
+
 | Rama | Qué trae |
 |---|---|
 | `estructura/esqueleto`, `estructura/lectura` | Fases 0 y 1: esqueleto y pantallas de lectura |
