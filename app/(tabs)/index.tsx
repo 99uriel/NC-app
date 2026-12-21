@@ -1,7 +1,10 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
-import { CalendarDays, PackageCheck, Plus, Scissors } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
+import CalendarDays from 'lucide-react-native/icons/calendar-days';
+import PackageCheck from 'lucide-react-native/icons/package-check';
+import Plus from 'lucide-react-native/icons/plus';
+import Scissors from 'lucide-react-native/icons/scissors';
 import { useCallback } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -49,10 +52,11 @@ function Tile({ icon: Icon, value, label, onPress, tone = 'papel' }: { icon: Luc
 
 export default function InicioScreen() {
   const router = useRouter();
-  const { user, day, timezone, can, read } = useAuth();
+  const { user, day, timezone, can, read, offline, syncNow } = useAuth();
   const { data, error, refreshing, reload } = useLoad(
     () => read((c) => c.home(), (db, ctx) => homeFromCache(db, ctx, timezone ?? 'America/Monterrey')),
     'home',
+    { offline, reconnect: syncNow },
   );
 
   // Íconos del celular en claro sobre el encabezado café; al salir vuelven a oscuro.
@@ -72,17 +76,15 @@ export default function InicioScreen() {
     router.navigate({ pathname: '/pedidos', params: { state, t: nextNavigationToken() } });
 
   const newOrder = canRegisterSale(can) ? (
-    <Rise delay={160}>
-      <Pressable
-        onPress={() => router.push('/nuevo-pedido')}
-        className="mx-5 mt-4 h-[58px] flex-row items-center rounded-full bg-dorado px-2 active:opacity-80"
-        style={{ boxShadow: '0px 12px 24px -14px rgba(125, 100, 64, 0.9)' }}>
-        <View className="h-[42px] w-[42px] items-center justify-center rounded-full bg-cafe">
-          <Plus color={colors.marfil} size={20} strokeWidth={2} />
-        </View>
-        <Text className="ml-3 text-base font-semibold text-cafe">Nuevo pedido</Text>
-      </Pressable>
-    </Rise>
+    <Pressable
+      onPress={() => router.push('/nuevo-pedido')}
+      className="mx-5 mt-4 h-[58px] flex-row items-center rounded-full bg-dorado px-2 active:opacity-80"
+      style={{ boxShadow: '0px 12px 24px -14px rgba(125, 100, 64, 0.9)' }}>
+      <View className="h-[42px] w-[42px] items-center justify-center rounded-full bg-cafe">
+        <Plus color={colors.marfil} size={20} strokeWidth={2} />
+      </View>
+      <Text className="ml-3 text-base font-semibold text-cafe">Nuevo pedido</Text>
+    </Pressable>
   ) : null;
 
   const agenda = can('agenda.read') ? (
@@ -111,12 +113,10 @@ export default function InicioScreen() {
             <Text className="text-sm text-marfil/75">{today ? longDay(today) : ' '}</Text>
           </Rise>
           {canOrders ? (
-            <Rise delay={80}>
-              <Pressable onPress={() => goOrders('today')} className="mt-5 self-start active:opacity-80">
-                <Text className="text-[11px] font-semibold uppercase tracking-[2px] text-dorado">Entregas de hoy</Text>
-                <Text className="font-serif text-[68px] leading-[72px] text-marfil">{metrics?.today ?? '—'}</Text>
-              </Pressable>
-            </Rise>
+            <Pressable onPress={() => goOrders('today')} className="mt-5 self-start active:opacity-80">
+              <Text className="text-[11px] font-semibold uppercase tracking-[2px] text-dorado">Entregas de hoy</Text>
+              <Text className="font-serif text-[68px] leading-[72px] text-marfil">{metrics?.today ?? '—'}</Text>
+            </Pressable>
           ) : null}
         </SafeAreaView>
         {/* Orilla curva del encabezado. */}
@@ -126,30 +126,26 @@ export default function InicioScreen() {
 
         {canOrders ? (
           <>
-            <Rise delay={80} style={{ marginTop: -36 }}>
-              <View className="flex-row gap-3 px-5">
-                <Pressable onPress={() => goOrders('tomorrow')} className="flex-1 rounded-3xl bg-papel px-4 py-3 active:opacity-80" style={lift}>
-                  <Text className="text-xs text-cafe/70">Entregas de mañana</Text>
-                  <Text className="font-serif text-[32px] leading-[36px] text-cafe">{metrics?.tomorrow ?? '—'}</Text>
-                </Pressable>
-                <Pressable onPress={() => goOrders('overdue')} className="flex-1 rounded-3xl bg-papel px-4 py-3 active:opacity-80" style={lift}>
-                  <Text className={`text-xs ${late ? 'text-vino' : 'text-cafe/70'}`}>Entregas atrasadas</Text>
-                  <Text className={`font-serif text-[32px] leading-[36px] ${late ? 'text-vino' : 'text-cafe'}`}>{metrics?.overdue ?? '—'}</Text>
-                </Pressable>
-              </View>
-            </Rise>
+            <View className="flex-row gap-3 px-5" style={{ marginTop: -36 }}>
+              <Pressable onPress={() => goOrders('tomorrow')} className="flex-1 rounded-3xl bg-papel px-4 py-3 active:opacity-80" style={lift}>
+                <Text className="text-xs text-cafe/70">Entregas de mañana</Text>
+                <Text className="font-serif text-[32px] leading-[36px] text-cafe">{metrics?.tomorrow ?? '—'}</Text>
+              </Pressable>
+              <Pressable onPress={() => goOrders('overdue')} className="flex-1 rounded-3xl bg-papel px-4 py-3 active:opacity-80" style={lift}>
+                <Text className={`text-xs ${late ? 'text-vino' : 'text-cafe/70'}`}>Entregas atrasadas</Text>
+                <Text className={`font-serif text-[32px] leading-[36px] ${late ? 'text-vino' : 'text-cafe'}`}>{metrics?.overdue ?? '—'}</Text>
+              </Pressable>
+            </View>
 
             {newOrder}
             {error ? <ErrorBox message={error} /> : null}
 
-            <Rise delay={240}>
-              <Text className="mx-6 mb-2.5 mt-6 font-serif text-2xl text-cafe">Tu taller</Text>
-              <View className="flex-row gap-3 px-5">
-                <Tile icon={Scissors} value={metrics?.pending ?? '—'} label="Pedidos pendientes" onPress={() => goOrders('pending')} />
-                <Tile icon={PackageCheck} value={metrics?.ready ?? '—'} label="Listos para recoger" tone="crema" onPress={() => router.push('/listos')} />
-              </View>
-              {agenda}
-            </Rise>
+            <Text className="mx-6 mb-2.5 mt-6 font-serif text-2xl text-cafe">Tu taller</Text>
+            <View className="flex-row gap-3 px-5">
+              <Tile icon={Scissors} value={metrics?.pending ?? '—'} label="Pedidos pendientes" onPress={() => goOrders('pending')} />
+              <Tile icon={PackageCheck} value={metrics?.ready ?? '—'} label="Listos para recoger" tone="crema" onPress={() => router.push('/listos')} />
+            </View>
+            {agenda}
           </>
         ) : (
           <>

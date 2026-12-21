@@ -175,6 +175,28 @@ describe('pantallas de la Fase 1', () => {
     expect(texts(await render(<PedidosScreen />))).toContain('Sin coincidencias');
   });
 
+  it('Pedidos conserva la primera página al repetir el filtro de Inicio y vuelve al inicio desde otra página', async () => {
+    mockParams.mockReturnValue({ state: 'today', t: '1' });
+    const orders = jest.fn(async ({ page }: { page?: number }) => ({
+      orders: [order({ name: `Página ${page}` })],
+      more: page === 1,
+    }));
+    setup({ orders });
+    const tree = await render(<PedidosScreen />);
+    expect(texts(tree)).toContain('Página 1');
+
+    mockParams.mockReturnValue({ state: 'today', t: '2' });
+    await act(async () => tree.update(<PedidosScreen />));
+    expect(orders).toHaveBeenCalledTimes(1);
+
+    await press(tree, 'Siguiente');
+    expect(texts(tree)).toContain('Página 2');
+    mockParams.mockReturnValue({ state: 'today', t: '3' });
+    await act(async () => tree.update(<PedidosScreen />));
+    expect(orders.mock.calls.map(([query]) => query.page)).toEqual([1, 2, 1]);
+    expect(texts(tree)).toContain('Página 1');
+  });
+
   it('Pedidos muestra cuatro recuadros; cobro solo con permiso de ventas', async () => {
     setup({ orders: async () => ({ orders: [], more: false }) });
     let text = texts(await render(<PedidosScreen />));
@@ -265,15 +287,17 @@ describe('pantallas de la Fase 1', () => {
     mockParams.mockReturnValue({ id: '12' });
     const unplaced = detail({ garments: [{ id: 1, label: 'Prenda 1', location_id: null, delivered_at: null, location: null, code: null }] });
     const moveGarments = jest.fn(async () => detail());
-    const config = async () => ({
+    const config = jest.fn(async () => ({
       locations: [{ id: 7, code: 'DEMO-01', label: 'Mesa de práctica', kind: 'pending' as const, active: 1 }],
       catalog: [],
       workers: [],
-    });
+    }));
     setup({ order: async () => unplaced, config, moveGarments }, ['orders.read', 'locations.move']);
     const tree = await render(<PedidoScreen />);
     expect(texts(tree)).toContain('Sin asignar');
+    expect(config).not.toHaveBeenCalled();
     await press(tree, 'Asignar');
+    expect(config).toHaveBeenCalledTimes(1);
     await press(tree, 'Mesa de práctica');
     expect(moveGarments).toHaveBeenCalledWith(12, 7, 1);
   });
@@ -289,7 +313,8 @@ describe('pantallas de la Fase 1', () => {
   it('Agenda muestra la semana y las entregas del día elegido', async () => {
     const agenda = jest.fn(async () => [order({ due_local: '2026-12-09T09:30', name: 'Clienta de hoy' }), order({ id: 14, due_local: '2026-12-11T16:00', name: 'Clienta del viernes' })]);
     setup({ agenda });
-    const text = texts(await render(<AgendaScreen />));
+    const tree = await render(<AgendaScreen />);
+    const text = texts(tree);
     expect(agenda).toHaveBeenCalledWith('2026-12-07', '2026-12-14');
     expect(text).toContain('diciembre 2026');
     expect(text).toContain('Miércoles 9 de diciembre');
@@ -297,6 +322,10 @@ describe('pantallas de la Fase 1', () => {
     expect(text).toContain('Clienta de hoy');
     expect(text).not.toContain('Clienta del viernes');
     expect(text).toContain('09:30');
+    await press(tree, '11');
+    expect(texts(tree)).toContain('Clienta del viernes');
+    expect(texts(tree)).not.toContain('Clienta de hoy');
+    expect(agenda).toHaveBeenCalledTimes(1);
   });
 
   it('Listos muestra folio y nombre, o el aviso de vacío', async () => {

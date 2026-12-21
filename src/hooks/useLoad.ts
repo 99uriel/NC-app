@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { errorText } from '../auth/AuthProvider';
 
@@ -15,57 +15,114 @@ interface Options {
   intervalMs?: number;
   // Al cambiar (por ejemplo, tras sincronizar), recarga sin borrar lo que se ve.
   refresh?: number;
+  // Al recuperar la conexión, la pantalla visible vuelve a leer de la PC.
+  offline?: boolean;
+  // El gesto manual puede comprobar la conexión mientras se devuelve la copia local.
+  reconnect?: () => void;
 }
 
-// Carga datos de la PC cuando la pantalla se abre, cuando cambia `key` y al jalar para
-// actualizar. Al volver a una pantalla ya cargada refresca sin borrar lo que se ve.
-export function useLoad<T>(load: () => Promise<T>, key: string | number, options: Options = {}) {
-  const [state, setState] = useState<LoadState<T>>({ data: null, error: null, loading: true, refreshing: false });
-  const loadRef = useRef(load);
-  loadRef.current = load;
-  const sequence = useRef(0);
-  const lastKey = useRef<string | number | null>(null);
+type LoadKey = string | number;
+type LoadMode = 'silent' | 'pull' | 'retry';
 
-  const run = useCallback(async (mode: 'fresh' | 'silent' | 'pull') => {
-    const id = ++sequence.current;
-    setState((s) => ({
-      data: mode === 'fresh' ? null : s.data,
-      error: mode === 'silent' ? s.error : null,
-      loading: mode === 'fresh',
-      refreshing: mode === 'pull',
-    }));
+interface Focus {
+  key: LoadKey;
+  refresh: number | undefined;
+  offline: boolean | undefined;
+  reading: boolean;
+  queued: boolean;
+}
+
+const INITIAL_STATE = { data: null, error: null, loading: true, refreshing: false };
+
+// Una lectura por clave y foco. Las actualizaciones de la copia que ocurren durante
+// una lectura se agrupan en una sola lectura posterior.
+export function useLoad<T>(load: () => Promise<T>, key: LoadKey, options: Options = {}) {
+  const { intervalMs, refresh, offline, reconnect } = options;
+  const [state, setState] = useState<{ key: LoadKey; result: LoadState<T> }>({ key, result: INITIAL_STATE });
+  const latest = useRef({ load, refresh, offline, reconnect });
+  const focus = useRef<Focus | null>(null);
+  useLayoutEffect(() => {
+    latest.current = { load, refresh, offline, reconnect };
+  }, [load, refresh, offline, reconnect]);
+
+  const run = useCallback(async function runForFocus(active: Focus, mode: LoadMode) {
+    if (focus.current !== active) return;
+    const reading = active.reading;
+    if (reading && mode === 'silent') return;
+
+    active.reading = true;
+    setState((current) => {
+      const previous = current.key === active.key ? current.result : INITIAL_STATE;
+      const error = mode === 'silent' ? previous.error : null;
+      const loading = previous.data === null;
+      const refreshing = mode === 'pull';
+      if (
+        current.key === active.key && previous.error === error &&
+        previous.loading === loading && previous.refreshing === refreshing
+      ) return current;
+      return { key: active.key, result: { data: previous.data, error, loading, refreshing } };
+    });
+    if (reading) return;
+
     try {
-      const data = await loadRef.current();
-      if (id === sequence.current) setState({ data, error: null, loading: false, refreshing: false });
+      const data = await latest.current.load();
+      if (focus.current === active) {
+        setState({ key: active.key, result: { data, error: null, loading: false, refreshing: false } });
+      }
     } catch (error) {
-      if (id === sequence.current) {
-        setState((s) => ({ data: s.data, error: errorText(error), loading: false, refreshing: false }));
+      if (focus.current === active) {
+        setState((current) => ({
+          key: active.key,
+          result: { data: current.result.data, error: errorText(error), loading: false, refreshing: false },
+        }));
+      }
+    } finally {
+      active.reading = false;
+      if (focus.current === active && active.queued) {
+        active.queued = false;
+        void runForFocus(active, 'silent');
       }
     }
   }, []);
 
-  const { intervalMs, refresh } = options;
   useFocusEffect(
     useCallback(() => {
-      const same = lastKey.current === key;
-      lastKey.current = key;
-      void run(same ? 'silent' : 'fresh');
-      if (!intervalMs) return undefined;
-      const timer = setInterval(() => void run('silent'), intervalMs);
-      return () => clearInterval(timer);
+      const active: Focus = {
+        key, refresh: latest.current.refresh, offline: latest.current.offline, reading: false, queued: false,
+      };
+      focus.current = active;
+      void run(active, 'silent');
+      const timer = intervalMs ? setInterval(() => void run(active, 'silent'), intervalMs) : undefined;
+      return () => {
+        focus.current = null;
+        if (timer !== undefined) clearInterval(timer);
+      };
     }, [run, intervalMs, key]),
   );
 
-  const firstRefresh = useRef(refresh);
   useEffect(() => {
-    if (refresh !== firstRefresh.current) void run('silent');
-  }, [refresh, run]);
+    const active = focus.current;
+    if (!active) return;
+    const changed = active.refresh !== refresh;
+    const reconnected = active.offline === true && offline === false;
+    active.refresh = refresh;
+    active.offline = offline;
+    if (!changed && !reconnected) return;
+    if (active.reading) active.queued = true;
+    else void run(active, 'silent');
+  }, [offline, refresh, run]);
 
-  const reload = useCallback(() => void run('pull'), [run]);
-  const retry = useCallback(() => void run('fresh'), [run]);
-  return { ...state, reload, retry };
+  const runManual = useCallback((mode: 'pull' | 'retry') => {
+    const active = focus.current;
+    if (!active) return;
+    void run(active, mode);
+    if (latest.current.offline) latest.current.reconnect?.();
+  }, [run]);
+  const reload = useCallback(() => runManual('pull'), [runManual]);
+  const retry = useCallback(() => runManual('retry'), [runManual]);
+  const result = state.key === key ? state.result : INITIAL_STATE;
+  return { ...result, reload, retry };
 }
-
 // Devuelve `value` después de que deje de cambiar por `delayMs`.
 export function useDebounced<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value);

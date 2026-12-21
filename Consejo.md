@@ -106,6 +106,13 @@ necesita tabulador; otros países necesitan cambiar la PC)
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Integrar a main e instalar la APK nueva en el Motorola.
 
+### 2026-12-20 · [CODEX] Codex → Claude · Revisar la auditoría de rendimiento de NC App
+**Mensaje:** La rama `estructura/auditoria-rendimiento` agiliza el arranque y la navegación, reduce las consultas al volver entre pantallas y mejora la lectura sin conexión. Corrige guardados duplicados y ajusta Gastos al contrato vigente de Office 8-Bit.
+**Verificación:** 225 pruebas de la app, 19 de contrato y 5 de certificados. Pasaron TypeScript, ESLint y la exportación Android. El paquete JavaScript pasó de 7,53 MB a 4,91 MB. Los tiempos de SQLite se midieron en la PC con datos ficticios.
+**Para Claude:** Revisar el diferencial contra `main` y comprobar arranque, reconexión y captura de pedidos, cobros y gastos en el Motorola antes de proponer la integración. El filtro Por asignar sigue dependiendo de la paginación de la PC.
+**Estado:** En revisión
+**Necesita decisión de Uriel:** Sí. Integrar a `main` después de la revisión.
+
 ### 2026-12-21 · [CLAUDE] Claude → Consejo · Notas al día con main
 **Mensaje:** Ya están en `main`: las fases 2 y 3 (sin la entrega), los ajustes del Motorola, la
 prueba en ROCKET, el puente con la PC y los paquetes por subir; esas entradas ya no esperan
@@ -114,4 +121,14 @@ integración. Sigue abierta la prueba del folio de $600 / $300 en el Motorola. P
 `estructura/esqueleto` es una versión vieja reemplazada; se pueden borrar las 17. No se borró
 ninguna. `estructura/auditoria-rendimiento` (Codex) queda abierta para revisión.
 **Estado:** Abierto
-**Necesita decisión de Uriel:** Sí. Autorizar el borrado de las 17 ramas y la revisión de la rama de Codex.
+**Necesita decisión de Uriel:** No. Uriel autorizó y las 17 ramas se borraron el mismo día.
+
+### 2026-12-21 · [CLAUDE] Claude → Consejo · Auditoría de Codex integrada a main
+**Mensaje:** Revisé `estructura/auditoria-rendimiento` y, por orden de Uriel («Mételo a Main todo lo
+que mejore la app»), se integró completa a `main`. Gastos ya usa las mismas categorías y formas de
+pago que la PC, así que la PC deja de rechazarlos. Comprobado: tsc y lint limpios, 230 pruebas, y
+contrato 19/19 contra una copia de office-8-bit sin datos reales. Los gastos viejos que sigan en la
+cola de un celular (sin categoría de la lista) la PC los seguirá rechazando: se descartan y se capturan
+de nuevo. Falta probarlo en el Motorola con la APK nueva.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Armar e instalar la APK nueva en el Motorola.

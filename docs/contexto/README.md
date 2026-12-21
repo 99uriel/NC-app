@@ -20,8 +20,8 @@ manda: la app reutiliza sus reglas (cobros, gastos, corte) y no tiene registros 
 ## Ramas (cada una sale de la anterior)
 
 > **Al 21 dic 2026:** todas estas ramas ya están en `main`, junto con los ajustes del Motorola, el
-> puente con la PC y los paquetes por subir. La única abierta es `estructura/auditoria-rendimiento`
-> (Codex), pendiente de revisar.
+> puente con la PC y los paquetes por subir. La auditoría de Codex (`estructura/auditoria-rendimiento`)
+> también se integró el 21 dic.
 
 | Rama | Qué trae |
 |---|---|

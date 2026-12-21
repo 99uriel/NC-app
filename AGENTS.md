@@ -48,11 +48,10 @@ Al inicio de cada entrada en `Consejo.md` (cuando exista) y como
 
 ## Pendientes (actualizado 21 dic 2026 por [CLAUDE] Claude)
 
-Contexto completo para retomar: `docs/contexto/README.md`. Todo está en `main`, salvo la rama de
-Codex `estructura/auditoria-rendimiento`.
+Contexto completo para retomar: `docs/contexto/README.md`. Todo está en `main`, incluida la
+auditoría de rendimiento de Codex (integrada el 21 dic): Gastos ya sigue el contrato de la PC.
 
-1. **Revisar e integrar `estructura/auditoria-rendimiento`** (Codex, 20 dic): arranque más rápido y
-   Gastos ajustado al contrato de la PC. Hoy, en `main`, la PC rechaza los gastos del celular.
+1. **Armar la APK nueva** con lo que hay en `main` e instalarla en el Motorola.
 2. **Prueba en el Motorola** con `docs/guia-prueba-noche.md`: la APK ya se instaló y se conectó
    (11 dic); falta instalar la APK nueva y el folio de $600 con abono de $300 por transferencia sin
    duplicar. Hasta que Uriel la revise: nada de datos reales.

@@ -12,6 +12,7 @@ import { createTestDb } from './helpers/testDb';
 
 const TODAY = '2026-12-10';
 const KEY = 'nc-gasto-prueba-0001';
+const FORM = { category: 'materials', method: 'transfer', concept: 'Hilos', date: TODAY, amount: '150' };
 
 // Copia de record_expense: misma clave y mismo cuerpo -> mismo gasto; otro cuerpo -> 409.
 function fakePc() {
@@ -33,25 +34,38 @@ function fakePc() {
 
 describe('reglas del gasto', () => {
   it('limpia el concepto y convierte el monto a centavos', () => {
-    expect(buildExpense({ category: '  Hilos   y botones ', date: TODAY, amount: '1,250.5' }, TODAY, KEY)).toEqual({
-      category: 'Hilos y botones', date: TODAY, amount_minor: 125050, request_key: KEY,
+    expect(buildExpense({ ...FORM, concept: '  Hilos   y botones ', amount: '1,250.5' }, TODAY, KEY)).toEqual({
+      category: 'materials', method: 'transfer', concept: 'Hilos y botones', date: TODAY, amount_minor: 125050, request_key: KEY,
     });
   });
 
   it.each([
-    [{ category: '', date: TODAY, amount: '10' }, /concepto/],
-    [{ category: 'x'.repeat(81), date: TODAY, amount: '10' }, /concepto/],
-    [{ category: 'Luz', date: '10/12/2026', amount: '10' }, /fecha/],
-    [{ category: 'Luz', date: '2026-12-11', amount: '10' }, /futura/],
-    [{ category: 'Luz', date: TODAY, amount: '0' }, /monto/],
-    [{ category: 'Luz', date: TODAY, amount: 'diez' }, /monto/],
+    [{ category: 'Hilos' }, /categoría/],
+    [{ method: 'cash' }, /corte/],
+    [{ concept: 'x'.repeat(151) }, /concepto/],
+    [{ date: '10/12/2026' }, /fecha/],
+    [{ date: '2026-02-30' }, /fecha/],
+    [{ date: '2026-12-11' }, /futura/],
+    [{ amount: '0' }, /monto/],
+    [{ amount: 'diez' }, /monto/],
+    [{ amount: '10000000' }, /máximo/],
   ])('rechaza %o', (form, message) => {
-    expect(() => buildExpense(form, TODAY, KEY)).toThrow(message);
+    expect(() => buildExpense({ ...FORM, ...form }, TODAY, KEY)).toThrow(message);
   });
 });
 
 describe('gasto sin duplicados', () => {
-  const item = { userId: 1, payload: buildExpense({ category: 'Hilos', date: TODAY, amount: '150' }, TODAY, KEY) };
+  const item = { userId: 1, payload: buildExpense(FORM, TODAY, KEY) };
+
+  it('un gasto previo al catálogo se reenvía con su cuerpo original', async () => {
+    const db = await createTestDb();
+    const legacy = { userId: 1, payload: { category: 'Hilos', date: TODAY, amount_minor: 15000, request_key: KEY } };
+    await savePendingExpense(db, legacy);
+    const addExpense = jest.fn(async () => ({ id: 1 }));
+    await syncAll({ db, api: { me: async () => ({ user: { id: 1 } }), addExpense } as unknown as SyncApi, userId: 1, pull: false });
+    expect(addExpense).toHaveBeenCalledWith(legacy.payload);
+    expect(await listPendingExpenses(db, 1)).toEqual([]);
+  });
 
   it('si se corta después de que la PC lo guardó, al sincronizar no se duplica', async () => {
     const db = await createTestDb();
@@ -66,7 +80,7 @@ describe('gasto sin duplicados', () => {
     expect((await sendExpense(db, flaky, item)).status).toBe('pending');
     expect(await listPendingExpenses(db, 1)).toHaveLength(1);
 
-    const api = { me: async () => ({}), addExpense: pc.addExpense } as unknown as SyncApi;
+    const api = { me: async () => ({ user: { id: 1 } }), addExpense: pc.addExpense } as unknown as SyncApi;
     const sync = await syncAll({ db, api, userId: 1, pull: false });
     expect(sync.expenses).toBe(1);
     expect(pc.rows).toHaveLength(1);
@@ -79,7 +93,7 @@ describe('gasto sin duplicados', () => {
     const refuse = { addExpense: async () => { throw new ApiError('forbidden', 403, 'Sin permiso.'); } };
     expect((await sendExpense(db, refuse, item)).status).toBe('failed');
     const addExpense = jest.fn();
-    await syncAll({ db, api: { me: async () => ({}), addExpense } as unknown as SyncApi, userId: 1, pull: false });
+    await syncAll({ db, api: { me: async () => ({ user: { id: 1 } }), addExpense } as unknown as SyncApi, userId: 1, pull: false });
     expect(addExpense).not.toHaveBeenCalled();
     expect((await listPendingExpenses(db, 1))[0].error).toBe('Sin permiso.');
   });

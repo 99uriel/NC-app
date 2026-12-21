@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
-import { Banknote, Receipt } from 'lucide-react-native';
+import Banknote from 'lucide-react-native/icons/banknote';
+import Receipt from 'lucide-react-native/icons/receipt';
 import { ScrollView, View } from 'react-native';
 import { Text } from '../../src/components/Text';
 

@@ -48,7 +48,7 @@ function setup(permissions = ['expenses.manage']) {
       return { id: sent.length };
     },
   };
-  mockUseAuth.mockReturnValue({
+  const state = {
     user: { id: 1 },
     db,
     day: '2026-12-10',
@@ -57,7 +57,9 @@ function setup(permissions = ['expenses.manage']) {
     request: (call: (c: unknown) => Promise<unknown>) => call(api),
     refreshQueue: jest.fn(async () => {}),
     sync: { running: false, pending: 0, needsReview: 0, lastSync: null, error: null, version: 0 },
-  });
+  };
+  mockUseAuth.mockReturnValue(state);
+  return state;
 }
 
 const textOf = (n: ReactTestInstance) =>
@@ -71,7 +73,7 @@ async function render(element: React.ReactElement) {
   await act(async () => {});
   return tree;
 }
-async function press(tree: ReactTestRenderer, label: string) {
+function button(tree: ReactTestRenderer, label: string) {
   const up = (t: ReactTestInstance) => {
     let n: ReactTestInstance | null = t;
     while (n && typeof n.props.onPress !== 'function') n = n.parent;
@@ -79,8 +81,12 @@ async function press(tree: ReactTestRenderer, label: string) {
   };
   const target = tree.root.findAllByType(Text).filter((t) => textOf(t) === label).map(up).find(Boolean);
   if (!target) throw new Error(`No se encontró el botón "${label}"`);
+  return target.props.onPress as () => void;
+}
+async function press(tree: ReactTestRenderer, label: string) {
+  const onPress = button(tree, label);
   await act(async () => {
-    await target.props.onPress();
+    onPress();
   });
 }
 async function type(tree: ReactTestRenderer, label: string, value: string) {
@@ -101,13 +107,17 @@ describe('Registrar gasto', () => {
     setup();
     const tree = await render(<GastoScreen />);
     expect(texts(tree)).toContain('jueves 10 de diciembre');
+    await press(tree, 'Materiales');
+    await press(tree, 'Transferencia');
     await type(tree, 'Concepto del gasto', 'Hilos');
     await type(tree, 'Monto del gasto', '150');
     mockOpen.mockImplementationOnce((o: { onChange: (e: { type: string }, d: Date) => void }) => o.onChange({ type: 'set' }, new Date(2026, 11, 9, 12)));
     const date = tree.root.findAll((n) => n.props.accessibilityLabel === 'Fecha del gasto' && typeof n.props.onPress === 'function')[0];
     await act(async () => date.props.onPress());
     await press(tree, 'Guardar gasto');
-    expect(sent).toEqual([expect.objectContaining({ category: 'Hilos', date: '2026-12-09', amount_minor: 15000 })]);
+    expect(sent).toEqual([expect.objectContaining({
+      category: 'materials', method: 'transfer', concept: 'Hilos', date: '2026-12-09', amount_minor: 15000,
+    })]);
     expect(texts(tree)).toContain('Gasto registrado en la PC: Hilos · $150.00.');
     expect(await listPendingExpenses(db, 1)).toEqual([]);
   });
@@ -116,19 +126,47 @@ describe('Registrar gasto', () => {
     setup();
     online = false;
     const tree = await render(<GastoScreen />);
+    await press(tree, 'Servicios');
+    await press(tree, 'Tarjeta');
     await type(tree, 'Concepto del gasto', 'Luz');
     await type(tree, 'Monto del gasto', '300');
     await press(tree, 'Guardar gasto');
     expect(texts(tree)).toContain('se envía solo al volver la conexión');
-    expect(await listPendingExpenses(db, 1)).toHaveLength(1);
+    expect(await listPendingExpenses(db, 1)).toEqual([
+      expect.objectContaining({ payload: expect.objectContaining({ category: 'utilities', method: 'card', concept: 'Luz' }) }),
+    ]);
     expect(texts(await render(<GastoScreen />))).toContain('Gastos por confirmar');
+  });
+
+  it('dos toques seguidos dejan un solo gasto si falla la confirmación después de guardarlo', async () => {
+    const state = setup();
+    const request = jest.fn().mockRejectedValue(new Error('La confirmación no llegó'));
+    mockUseAuth.mockReturnValue({ ...state, request });
+    const tree = await render(<GastoScreen />);
+    await press(tree, 'Servicios');
+    await press(tree, 'Efectivo fuera de caja');
+    await type(tree, 'Concepto del gasto', 'Luz');
+    await type(tree, 'Monto del gasto', '300');
+    const save = button(tree, 'Guardar gasto');
+    await act(async () => {
+      save();
+      save();
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await listPendingExpenses(db, 1)).toHaveLength(1);
+    expect(texts(tree)).toContain('El gasto quedó guardado en el celular');
+    expect(texts(tree)).toContain('Gastos por confirmar');
+    expect(tree.root.findAllByType(TextInput).map((input) => input.props.value)).toEqual(['', '']);
   });
 
   it('valida antes de enviar', async () => {
     setup();
     const tree = await render(<GastoScreen />);
     await press(tree, 'Guardar gasto');
-    expect(texts(tree)).toContain('Escribe el concepto del gasto');
+    expect(texts(tree)).toContain('Elige una categoría del gasto');
+    await press(tree, 'Materiales');
+    await press(tree, 'Guardar gasto');
+    expect(texts(tree)).toContain('Elige una forma de pago');
     expect(sent).toEqual([]);
   });
 

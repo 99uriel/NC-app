@@ -9,7 +9,7 @@ import { normalizeServerUrl, ServerUrlError } from '../config/serverUrl';
 import { openDatabase, readServerUrl, saveServerUrl } from '../db';
 import type { Db } from '../db';
 import { LAST_USER_KEY } from '../db/local';
-import { deleteMeta, readLastSync, readLastUser, saveLastUser } from '../db/meta';
+import { deleteMeta, readCacheUser, readLastSync, readLastUser, saveLastUser } from '../db/meta';
 import { dayInZone } from '../format';
 import type { CacheContext } from '../sync/cache';
 import { queueReport, syncAll } from '../sync/engine';
@@ -63,6 +63,7 @@ const AuthContext = createContext<AuthState | null>(null);
 
 // Mientras haya algo por enviar o no haya conexión, se vuelve a intentar cada minuto.
 const RETRY_MS = 60_000;
+const OFFLINE_RESUME_MS = 2_500;
 
 export function errorText(error: unknown): string {
   if (error instanceof ServerUrlError) return error.message;
@@ -82,26 +83,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [lastUser, setLastUser] = useState<LastUser | null>(null);
   const [sync, setSync] = useState<SyncInfo>({ running: false, pending: 0, needsReview: 0, lastSync: null, error: null, version: 0 });
   const client = useRef<NcClient | null>(null);
-  const running = useRef(false);
-  const live = useRef({ db, user, offline, pending: 0 });
+  const verifiedClient = useRef<NcClient | null>(null);
+  const connectionOffline = useRef(false);
+  const onlineRevision = useRef(0);
+  const closing = useRef(false);
+  const running = useRef<{ client: NcClient; done: Promise<void> } | null>(null);
+  const live = useRef({ db, user, pending: 0 });
   useEffect(() => {
-    live.current = { db, user, offline, pending: sync.pending };
-  }, [db, user, offline, sync.pending]);
+    live.current = { db, user, pending: sync.pending };
+  }, [db, user, sync.pending]);
+
+  const setConnectionOffline = useCallback((value: boolean) => {
+    if (!value) onlineRevision.current += 1;
+    connectionOffline.current = value;
+    setOffline(value);
+  }, []);
 
   const enter = useCallback((c: NcClient, u: NcUser, tz: string | null, today: string | null, noNetwork: boolean) => {
     client.current = c;
+    verifiedClient.current = noNetwork ? null : c;
     setUser(u);
     setTimezone(tz);
     setDay(today ?? dayInZone(new Date(), tz));
-    setOffline(noNetwork);
+    setConnectionOffline(noNetwork);
     setStatus('signedIn');
-  }, []);
+  }, [setConnectionOffline]);
 
   const signOutLocal = useCallback(() => {
     client.current = null;
+    verifiedClient.current = null;
+    setConnectionOffline(false);
     setUser(null);
+    setSync((s) => ({ running: false, pending: 0, needsReview: 0, lastSync: null, error: null, version: s.version + 1 }));
     setStatus('signedOut');
-  }, []);
+  }, [setConnectionOffline]);
 
   const remember = useCallback(async (opened: Db | null, u: NcUser, tz: string | null) => {
     const saved: LastUser = { user: u, timezone: tz };
@@ -114,8 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (async () => {
       try {
         const opened = await openDatabase();
-        const saved = await readServerUrl(opened);
-        const last = await readLastUser<LastUser>(opened);
+        const [saved, last] = await Promise.all([readServerUrl(opened), readLastUser<LastUser>(opened)]);
         if (!active) return;
         setDb(opened);
         setServerUrl(saved);
@@ -124,9 +138,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // La sesión puede seguir vigente (dura 12 horas): se comprueba con la PC.
           const c = createClient({ baseUrl: saved });
           try {
-            const session = await c.me();
+            // Con una copia, se puede abrir pronto y reintentar la conexión en segundo plano.
+            const session = await c.me(last?.user ? OFFLINE_RESUME_MS : undefined);
             if (!active) return;
             await remember(opened, session.user, session.timezone);
+            if (!active) return;
             enter(c, session.user, session.timezone, session.day, false);
             return;
           } catch (error) {
@@ -169,53 +185,79 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [enter, lastUser, serverUrl]);
 
   const logout = useCallback(async () => {
-    try {
-      await client.current?.logout();
-    } catch {
-      // Aunque la PC no responda, la sesión local se cierra.
-    }
-    // Cerrar sesión a propósito quita la entrada sin conexión.
+    const c = client.current;
+    if (!c || closing.current) return;
+    closing.current = true;
     setLastUser(null);
-    if (db) await deleteMeta(db, LAST_USER_KEY);
-    signOutLocal();
+    const [forgotten] = await Promise.allSettled([db && deleteMeta(db, LAST_USER_KEY), c.logout()]);
+    if (forgotten.status === 'rejected') {
+      setStartupError('No se pudo eliminar la última sesión de la copia local.');
+    }
+    closing.current = false;
+    if (client.current === c) signOutLocal();
   }, [db, signOutLocal]);
 
   const request = useCallback(
     async <T,>(call: (c: NcClient) => Promise<T>): Promise<T> => {
       const c = client.current;
-      if (!c) throw new ApiError('unauthorized', 401, 'Sin sesión.');
+      if (!c || closing.current) throw new ApiError('unauthorized', 401, 'Sin sesión.');
       try {
-        return await call(c);
+        const data = await call(c);
+        if (client.current !== c || closing.current) throw new ApiError('unauthorized', 401, 'La sesión cambió.');
+        return data;
       } catch (error) {
-        if (error instanceof ApiError && error.kind === 'unauthorized') signOutLocal();
+        if (client.current === c && !closing.current && error instanceof ApiError && error.kind === 'unauthorized') signOutLocal();
         throw error;
       }
     },
     [signOutLocal],
   );
 
+  const userId = user?.id;
   const read = useCallback(
     async <T,>(online: (c: NcClient) => Promise<T>, fromCache: (d: Db, ctx: CacheContext) => Promise<T | null>) => {
-      const result = await withFallback(
-        () => request(online),
-        async () => {
-          if (!db) return null;
-          const now = new Date();
-          return fromCache(db, { now, today: dayInZone(now, timezone) });
-        },
-      );
-      setOffline(result.fromCache);
-      return result.data;
+      const c = client.current;
+      const checkedRead = async () => {
+        if (!db || userId === undefined || (await readCacheUser(db)) !== userId) return null;
+        const now = new Date();
+        const data = await fromCache(db, { now, today: dayInZone(now, timezone) });
+        if (client.current !== c || closing.current) throw new ApiError('unauthorized', 401, 'La sesión cambió.');
+        return data;
+      };
+      if (connectionOffline.current) {
+        const data = await checkedRead();
+        if (data !== null) return data;
+      }
+      const revision = onlineRevision.current;
+      try {
+        const result = await withFallback(
+          () => {
+            if (client.current !== c) throw new ApiError('unauthorized', 401, 'La sesión cambió.');
+            return request(online);
+          },
+          checkedRead,
+        );
+        if (client.current === c && (!result.fromCache || revision === onlineRevision.current)) {
+          setConnectionOffline(result.fromCache);
+        }
+        return result.data;
+      } catch (error) {
+        if (client.current === c && revision === onlineRevision.current && isOffline(error)) {
+          setConnectionOffline(true);
+        }
+        throw error;
+      }
     },
-    [db, request, timezone],
+    [db, request, setConnectionOffline, timezone, userId],
   );
 
   const refreshQueue = useCallback(async () => {
     const { db: d, user: u } = live.current;
-    if (!d || !u) return;
-    const report = await queueReport(d, u.id);
-    client.current?.reportQueue(report);
-    const lastSync = await readLastSync(d);
+    const c = client.current;
+    if (!d || !u || !c) return;
+    const [report, lastSync] = await Promise.all([queueReport(d, u.id), readLastSync(d)]);
+    if (client.current !== c) return;
+    c.reportQueue(report);
     setSync((s) => ({
       ...s,
       pending: report.pending,
@@ -229,28 +271,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (pull = true) => {
       const { db: d, user: u } = live.current;
       const c = client.current;
-      if (!d || !u || !c || running.current) return;
-      running.current = true;
-      setSync((s) => ({ ...s, running: true }));
-      let error: string | null = null;
-      try {
-        const result = await syncAll({ db: d, api: c, userId: u.id, pull });
-        setOffline(result.stoppedBy === 'offline');
-        if (result.stoppedBy && result.stoppedBy !== 'offline') error = result.error ?? 'No se terminó de sincronizar.';
-      } catch (e) {
-        if (e instanceof ApiError && e.kind === 'unauthorized') signOutLocal();
-        else error = errorText(e);
-      } finally {
-        running.current = false;
-        setSync((s) => ({ ...s, running: false, error }));
-        await refreshQueue();
+      if (!d || !u || !c || closing.current) return;
+      while (running.current) {
+        if (running.current.client === c) return running.current.done;
+        // La vuelta anterior debe terminar de escribir antes de cambiar el dueño de la copia.
+        await running.current.done;
+        if (client.current !== c || closing.current) return;
       }
+
+      const sessionVerified = verifiedClient.current === c;
+      verifiedClient.current = null;
+      const revision = onlineRevision.current;
+      setSync((s) => ({ ...s, running: true }));
+      const done = (async () => {
+        let error: string | null = null;
+        try {
+          const result = await syncAll({ db: d, api: c, userId: u.id, pull, sessionVerified });
+          if (client.current !== c) return;
+          const noNetwork = result.stoppedBy === 'offline';
+          if (!noNetwork || revision === onlineRevision.current) setConnectionOffline(noNetwork);
+          if (result.stoppedBy && result.stoppedBy !== 'offline') error = result.error ?? 'No se terminó de sincronizar.';
+        } catch (e) {
+          if (client.current !== c) return;
+          if (e instanceof ApiError && e.kind === 'unauthorized' && !closing.current) signOutLocal();
+          else error = errorText(e);
+        }
+        if (client.current === c) {
+          try {
+            await refreshQueue();
+          } catch (e) {
+            error ??= errorText(e);
+          }
+          if (client.current === c) setSync((s) => ({ ...s, running: false, error }));
+        }
+      })().finally(() => {
+        running.current = null;
+      });
+      running.current = { client: c, done };
+      await done;
     },
-    [refreshQueue, signOutLocal],
+    [refreshQueue, setConnectionOffline, signOutLocal],
   );
 
   // Al entrar (con o sin conexión), al volver a la app y cada minuto si hay algo pendiente.
-  const userId = user?.id;
   useEffect(() => {
     if (status !== 'signedIn' || userId === undefined) return undefined;
     void syncNow();
@@ -261,7 +324,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void syncNow();
     });
     const timer = setInterval(() => {
-      if (live.current.offline || live.current.pending > 0) void syncNow();
+      if (connectionOffline.current || live.current.pending > 0) void syncNow();
     }, RETRY_MS);
     return () => {
       subscription.remove();

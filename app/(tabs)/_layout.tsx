@@ -1,6 +1,10 @@
 import { Tabs } from 'expo-router';
-import { CalendarDays, ClipboardList, House, UserRound, Wallet } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
+import CalendarDays from 'lucide-react-native/icons/calendar-days';
+import ClipboardList from 'lucide-react-native/icons/clipboard-list';
+import House from 'lucide-react-native/icons/house';
+import UserRound from 'lucide-react-native/icons/user-round';
+import Wallet from 'lucide-react-native/icons/wallet';
 import type { ComponentProps } from 'react';
 import { LayoutAnimation, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

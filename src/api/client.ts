@@ -91,7 +91,7 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
   let csrf: string | null = null;
   let queue: QueueReport | null = null;
 
-  async function request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
+  async function request(method: 'GET' | 'POST', path: string, body?: unknown, deadline = timeoutMs): Promise<unknown> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
       // El servidor rechaza con 403 un origen distinto al configurado.
@@ -105,17 +105,36 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new ApiError('timeout', null, 'Tiempo de espera agotado.'));
+      }, deadline);
+    });
     let response: Response;
+    let text: string;
+    let errorStatus: number | null = null;
     try {
-      response = await fetchImpl(`${baseUrl}${apiPath}${path}`, {
-        method,
-        headers,
-        credentials: 'include',
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: controller.signal,
-      });
+      [response, text] = await Promise.race([
+        (async () => {
+          const result = await fetchImpl(`${baseUrl}${apiPath}${path}`, {
+            method,
+            headers,
+            credentials: 'include',
+            body: body === undefined ? undefined : JSON.stringify(body),
+            signal: controller.signal,
+          });
+          if (!result.ok) errorStatus = result.status;
+          return [result, await result.text()] as const;
+        })(),
+        timeout,
+      ]);
     } catch (error) {
+      // Una respuesta que ya rechazó la sesión conserva su estado aunque el cuerpo se interrumpa.
+      if (errorStatus !== null) {
+        throw new ApiError(kindFromStatus(errorStatus), errorStatus, `Error ${errorStatus}`);
+      }
       if (controller.signal.aborted) {
         throw new ApiError('timeout', null, 'Tiempo de espera agotado.');
       }
@@ -125,7 +144,6 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     }
 
     let payload: unknown = null;
-    const text = await response.text();
     if (text) {
       try {
         payload = JSON.parse(text);
@@ -155,8 +173,8 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
       csrf = session.csrf;
       return session;
     },
-    async me(): Promise<SessionInfo> {
-      const body = await request('GET', 'me');
+    async me(deadline?: number): Promise<SessionInfo> {
+      const body = await request('GET', 'me', undefined, deadline);
       // Sin sesión, el servidor responde 200 sin usuario: para la app es "inicia sesión".
       const root = (body ?? {}) as Record<string, unknown>;
       if (!root.user) throw new ApiError('unauthorized', 401, 'Inicia sesión para continuar.');

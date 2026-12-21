@@ -69,7 +69,7 @@ async function render() {
   await act(async () => {});
   return tree;
 }
-async function press(tree: ReactTestRenderer, label: string) {
+function button(tree: ReactTestRenderer, label: string) {
   // El título también puede decir lo mismo: se usa el texto que está dentro de un botón.
   const pressable = (t: ReactTestInstance) => {
     let node: ReactTestInstance | null = t;
@@ -78,8 +78,12 @@ async function press(tree: ReactTestRenderer, label: string) {
   };
   const target = tree.root.findAllByType(Text).filter((t) => textOf(t) === label).map(pressable).find(Boolean);
   if (!target) throw new Error(`No se encontró el botón "${label}"`);
+  return target.props.onPress as () => void;
+}
+async function press(tree: ReactTestRenderer, label: string) {
+  const onPress = button(tree, label);
   await act(async () => {
-    await target.props.onPress();
+    onPress();
   });
 }
 async function type(tree: ReactTestRenderer, label: string, value: string) {
@@ -129,6 +133,26 @@ describe('Registrar cobro', () => {
     await press(again, 'Reintentar ahora');
     expect(pc.payments).toHaveLength(1);
     expect(await listPending(db, 1)).toEqual([]);
+  });
+
+  it('dos toques guardan un solo cuerpo y lo muestran si falla la confirmación', async () => {
+    const state = setup(createFakePc(60000));
+    const request = jest.fn().mockRejectedValue(new Error('La confirmación no llegó'));
+    mockUseAuth.mockReturnValue({ ...state, request });
+    const tree = await render();
+    await type(tree, 'Importe del cobro', '300');
+    const save = button(tree, 'Registrar cobro');
+    await act(async () => {
+      save();
+      save();
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await listPending(db, 1)).toEqual([
+      expect.objectContaining({ payload: expect.objectContaining({ amount_minor: 30000 }) }),
+    ]);
+    expect(texts(tree)).toContain('El cobro quedó guardado en el celular');
+    expect(texts(tree)).toContain('Cobro por confirmar con la PC');
+    expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
   });
 
   it('Liquidar saldo llena el saldo exacto y deja el pedido sin saldo', async () => {

@@ -101,7 +101,6 @@ maybe('contrato con el servidor real', () => {
       expect(typeof detail.paid_minor).toBe('number');
       expect(detail.balance_minor).toBe((detail.total_minor as number) - (detail.paid_minor as number));
       expect(typeof detail.phone).toBe('string');
-      expect(typeof detail.measurements).toBe('string');
       expect(Array.isArray(detail.movements)).toBe(true);
     });
 
@@ -113,11 +112,11 @@ maybe('contrato con el servidor real', () => {
       return `${date.toISOString().slice(0, 10)}T12:00`;
     };
     const newOrder = (due: string, key: string, over: Record<string, unknown> = {}) => ({
-      client: { id: null, name: `Clienta Contrato ${RUN}`, phone: `8199${PHONE}`, confirm_new: false, measurements: 'Cintura: 68 cm' },
+      client: { id: null, name: `Clienta Contrato ${RUN}`, phone: `8199${PHONE}`, confirm_new: false },
       items: [{ description: 'Ajuste de contrato', quantity: 1, unit_minor: 45000, catalog_id: null }],
       garments: ['Vestido de contrato'],
       due_local: due,
-      notes: '',
+      notes: 'Observación ficticia del taller',
       schedule_reason: '',
       location_id: null,
       payment: { kind: 'advance', method: 'cash', amount_minor: 20000 },
@@ -149,7 +148,7 @@ maybe('contrato con el servidor real', () => {
       expect(first.paid_minor).toBe(20000);
       expect(first.balance_minor).toBe(25000);
       expect(first.garments.map((g) => g.label)).toEqual(['Vestido de contrato']);
-      expect(first.measurements).toBe('Cintura: 68 cm');
+      expect(first.notes).toBe('Observación ficticia del taller');
 
       const again = await client.createOrder(payload); // el reintento de la cola
       expect(again.id).toBe(first.id);
@@ -215,15 +214,15 @@ maybe('contrato con el servidor real', () => {
       expect(settled.payments?.map((p) => p.kind)).toEqual(['partial', 'settlement']);
     });
 
-    it('nota interna por servicio, asignar ubicación con la versión y saldos por cobrar', async () => {
+    it('detalle del servicio, asignación con versión, saldo y ticket', async () => {
       const { day } = await client.home();
       const created = await client.createOrder(
         newOrder(nextWorkday(day), key('pedido-0008'), {
           client: { id: null, name: `Clienta Ubicar ${RUN}`, phone: `8195${PHONE}`, confirm_new: false },
-          items: [{ description: 'Bastilla de contrato', quantity: 1, unit_minor: 30000, catalog_id: null, notes: 'Largo: 90 cm' }],
+          items: [{ description: 'Bastilla de contrato', quantity: 1, unit_minor: 30000, catalog_id: null, notes: 'Acabado a mano' }],
         }) as never,
       );
-      expect(created.units.map((u) => u.notes)).toEqual(['Largo: 90 cm']);
+      expect(created.units.map((u) => u.notes)).toEqual(['Acabado a mano']);
       const listed = await client.orders({ state: 'pending', q: `Clienta Ubicar ${RUN}` });
       expect(listed.orders[0].locations).toBeNull(); // lo que usa "Por asignar"
 
@@ -239,13 +238,13 @@ maybe('contrato con el servidor real', () => {
       const ticket = await client.issueTicket(created.id);
       expect(ticket).toMatchObject({ order_id: created.id, folio: created.folio, kind: 'order', balance_minor: 10000, garments: 1 });
       expect(ticket.token.length).toBeGreaterThan(20);
-      expect(ticket.items).toEqual([{ description: 'Bastilla de contrato', quantity: 1, unit_minor: 30000 }]);
+      expect(ticket.items).toEqual([{ description: 'Bastilla de contrato', quantity: 1, unit_minor: 30000, notes: 'Acabado a mano' }]);
       expect((await client.issueTicket(created.id)).token).toBe(ticket.token);
     });
 
     it('gasto del taller: reenviar la misma clave no lo duplica y otra cantidad da conflict', async () => {
       const { day } = await client.me();
-      const payload = { category: 'Hilos de prueba', date: day as string, amount_minor: 2000, request_key: key('gasto-0001') };
+      const payload = { category: 'materials', method: 'transfer' as const, concept: 'Hilos de prueba', date: day as string, amount_minor: 2000, request_key: key('gasto-0001') };
       const first = await client.addExpense(payload);
       expect(first.id).toBeGreaterThan(0);
       expect(await client.addExpense(payload)).toEqual(first);

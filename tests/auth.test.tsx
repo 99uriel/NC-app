@@ -1,5 +1,5 @@
 // AuthProvider: entrar sin conexión con el último usuario, sincronizar al entrar y cerrar sesión.
-import React from 'react';
+import React, { useLayoutEffect } from 'react';
 import { AppState } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -7,7 +7,8 @@ import type { ReactTestRenderer } from 'react-test-renderer';
 import { ApiError } from '../src/api/errors';
 import type { NcUser } from '../src/api/types';
 import type { Db } from '../src/db/types';
-import { readLastUser, saveLastUser, saveServerUrl } from '../src/db/meta';
+import { CACHE_USER_KEY } from '../src/db/local';
+import { readLastUser, saveLastUser, saveServerUrl, writeMeta } from '../src/db/meta';
 import { createTestDb } from './helpers/testDb';
 
 let mockDb: Db;
@@ -38,7 +39,8 @@ const offlineError = () => new ApiError('network', null, 'sin red');
 
 let state: ReturnType<typeof useAuth>;
 function Probe() {
-  state = useAuth();
+  const auth = useAuth();
+  useLayoutEffect(() => { state = auth; }, [auth]);
   return null;
 }
 
@@ -77,6 +79,7 @@ describe('sesión y sincronización', () => {
     expect(state.day).toMatch(/^\d{4}-\d\d-\d\d$/);
     // Intentó sincronizar al entrar y siguió sin conexión.
     expect(mockApi.me.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(mockApi.me.mock.calls[0]).toEqual([2500]);
     expect(state.sync.running).toBe(false);
   });
 
@@ -136,9 +139,58 @@ describe('sesión y sincronización', () => {
     expect(state.status).toBe('signedIn');
     expect(state.offline).toBe(false);
     expect(state.sync.lastSync).not.toBeNull();
+    expect(mockApi.me).toHaveBeenCalledTimes(1);
     const saved = await readLastUser<Record<string, unknown>>(mockDb);
     expect(saved).toEqual({ user: USER, timezone: 'America/Monterrey' });
     expect(JSON.stringify(saved)).not.toMatch(/password|csrf/);
+  });
+
+  it('lee la copia del usuario desconectado sin iniciar una petición por pantalla', async () => {
+    await saveServerUrl(mockDb, 'https://192.168.1.50:8443');
+    await saveLastUser(mockDb, { user: USER, timezone: 'America/Monterrey' });
+    await writeMeta(mockDb, CACHE_USER_KEY, String(USER.id));
+    mockApi.me.mockRejectedValue(offlineError());
+    await start();
+
+    const online = jest.fn();
+    const fromCache = jest.fn(async () => ['pedido ficticio']);
+    await expect(state.read(online, fromCache)).resolves.toEqual(['pedido ficticio']);
+    expect(fromCache).toHaveBeenCalledTimes(1);
+    expect(online).not.toHaveBeenCalled();
+  });
+
+  it('omite la copia de otra cuenta y vuelve a usar el servidor si responde', async () => {
+    await saveServerUrl(mockDb, 'https://192.168.1.50:8443');
+    await saveLastUser(mockDb, { user: USER, timezone: 'America/Monterrey' });
+    await writeMeta(mockDb, CACHE_USER_KEY, '2');
+    mockApi.me.mockRejectedValue(offlineError());
+    await start();
+
+    const fromCache = jest.fn(async () => ['pedido de otra cuenta']);
+    const online = jest.fn(async () => ['pedido de esta cuenta']);
+    await act(async () => {
+      expect(await state.read(online, fromCache)).toEqual(['pedido de esta cuenta']);
+    });
+    expect(fromCache).not.toHaveBeenCalled();
+    expect(online).toHaveBeenCalledTimes(1);
+    expect(state.offline).toBe(false);
+  });
+
+  it('un fallo anterior no vuelve a marcar sin conexión si ya hubo una respuesta de la PC', async () => {
+    await saveServerUrl(mockDb, 'https://192.168.1.50:8443');
+    mockApi.me.mockResolvedValue({ user: USER, day: '2026-12-09', timezone: 'America/Monterrey' });
+    mockApi.config.mockResolvedValue({ locations: [], catalog: [], workers: [] });
+    mockApi.orders.mockResolvedValue({ orders: [], more: false });
+    await start();
+
+    let failEarlier!: (error: ApiError) => void;
+    const earlier = state.read(() => new Promise<string>((_, reject) => { failEarlier = reject; }), async () => 'copia local');
+    await act(async () => {
+      expect(await state.read(async () => 'respuesta de la PC', async () => null)).toBe('respuesta de la PC');
+      failEarlier(offlineError());
+      expect(await earlier).toBe('copia local');
+    });
+    expect(state.offline).toBe(false);
   });
 
   it('cerrar sesión quita la entrada sin conexión', async () => {

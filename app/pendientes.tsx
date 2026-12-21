@@ -6,6 +6,7 @@ import { useAuth } from '../src/auth/AuthProvider';
 import { SyncStatus } from '../src/components/SyncStatus';
 import { Card, Empty, ErrorBox, Loading, Screen, ScreenHeader } from '../src/components/ui';
 import { money } from '../src/format';
+import { expenseName } from '../src/orders/expense';
 import { useLoad } from '../src/hooks/useLoad';
 import { makeRequestKey } from '../src/orders/draft';
 import { discardItem, isDuplicateClient, listOutbox, resendAsNewClient, retryItem } from '../src/sync/outbox';
@@ -103,7 +104,7 @@ export default function PendientesScreen() {
                 ))}
                 {data.expenses.map((e) => (
                   <Card key={`gasto-${e.payload.request_key}`}>
-                    <Text className="text-base font-semibold text-cafe">Gasto: {e.payload.category} · {money(e.payload.amount_minor)}</Text>
+                    <Text className="text-base font-semibold text-cafe">Gasto: {expenseName(e.payload)} · {money(e.payload.amount_minor)}</Text>
                     <Text className="mt-0.5 text-sm text-red-800">Rechazado por la PC</Text>
                     <Text className="mt-0.5 text-xs text-cafe/70">{e.error}</Text>
                     <Pressable onPress={() => router.push('/gasto')} className="mt-2 self-start rounded-lg border border-cafe px-3 py-1.5">

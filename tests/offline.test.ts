@@ -4,7 +4,7 @@
 // Copia local, cola de envíos y sincronización con SQLite de verdad (node:sqlite) y una PC falsa.
 import { ApiError } from '../src/api/errors';
 import type { ConfigData, NewOrderPayload, OrderDetail, OrderState, OrderSummary } from '../src/api/types';
-import { readLastSync } from '../src/db/meta';
+import { readCacheUser, readLastSync, saveLastSync } from '../src/db/meta';
 import type { Db } from '../src/db/types';
 import * as cache from '../src/sync/cache';
 import { claimCache, queueReport, syncAll } from '../src/sync/engine';
@@ -97,6 +97,18 @@ describe('copia local: lectura sin conexión', () => {
     expect(early).toEqual([4]);
   });
 
+  it('compara vencimientos con zona horaria y la misma precisión de milisegundos que el detalle', async () => {
+    await cache.saveSummaries(db, [
+      summary(30, { due_at: '2026-12-09T10:00:00.000999-06:00' }),
+      summary(31, { due_at: '2026-12-09T15:59:59.999999+00:00' }),
+      summary(32, { due_at: '2026-12-09T10:00:00.1-06:00' }),
+    ], NOW.toISOString());
+    const page = await cache.listOrders(db, {}, CTX);
+    expect(page.orders.slice(0, 4).map(({ id, late }) => [id, late])).toEqual([[4, true], [31, true], [30, false], [32, false]]);
+    expect((await cache.listOrders(db, { state: 'late' }, CTX)).orders.map((o) => o.id)).toEqual([4, 31]);
+    expect((await cache.homeFromCache(db, CTX, 'America/Monterrey')).metrics.late).toBe(2);
+  });
+
   it('por asignar: sin hacer y sin ninguna prenda ubicada', async () => {
     await cache.saveSummaries(db, [summary(7, { name: 'Sin lugar', locations: null }), summary(8, { state: 'ready', locations: null })], NOW.toISOString());
     expect((await cache.listOrders(db, { state: 'unassigned' }, CTX)).orders.map((o) => o.id)).toEqual([7]);
@@ -140,6 +152,23 @@ describe('copia local: lectura sin conexión', () => {
     expect(second.more).toBe(false);
   });
 
+  it('guarda 161 resúmenes en tres llamadas y lleva solo 51 filas a la primera página', async () => {
+    await cache.saveDetail(db, detail(100, { phone: '8100000010' }), NOW.toISOString());
+    const write = jest.spyOn(db, 'run');
+    const read = jest.spyOn(db, 'all');
+    const many = Array.from({ length: 161 }, (_, i) => summary(100 + i));
+
+    await cache.saveSummaries(db, many, NOW.toISOString());
+    expect(write.mock.calls.map(([, params]) => params?.length)).toEqual([880, 880, 11]);
+    expect(await db.first('SELECT COUNT(*) AS total FROM cache_orders')).toEqual({ total: 167 });
+    expect(await cache.orderFromCache(db, 100, CTX)).toMatchObject({ phone: '8100000010' });
+
+    const first = await cache.listOrders(db, {}, CTX);
+    expect(first).toMatchObject({ more: true });
+    expect(first.orders).toHaveLength(50);
+    expect(await read.mock.results[0].value).toHaveLength(51);
+  });
+
   it('calcula Inicio, Listos y Agenda', async () => {
     const home = await cache.homeFromCache(db, CTX, 'America/Monterrey');
     expect(home.metrics).toEqual({ pending: 3, today: 1, tomorrow: 1, overdue: 1, ready: 1, late: 1 });
@@ -171,11 +200,13 @@ describe('copia local: lectura sin conexión', () => {
   it('la copia es de un solo usuario', async () => {
     await claimCache(db, 1);
     await cache.saveDetail(db, detail(1), NOW.toISOString());
+    await saveLastSync(db, NOW.toISOString());
     await claimCache(db, 1);
     expect((await cache.listOrders(db, {}, CTX)).orders.length).toBeGreaterThan(0);
     await claimCache(db, 2); // entra otra persona
     expect((await cache.listOrders(db, {}, CTX)).orders).toEqual([]);
     expect(await cache.searchClientsCache(db, 'maría')).toEqual([]);
+    expect(await readLastSync(db)).toBeNull();
   });
 });
 
@@ -284,7 +315,7 @@ function fakeApi(over: Partial<Mocks> = {}) {
   const server = new Map<number, OrderDetail>();
   let nextId = 50;
   const base: Mocks = {
-    me: jest.fn(async () => ({ user: {}, csrf: 'x', day: '2026-12-09', timezone: 'America/Monterrey' })),
+    me: jest.fn(async () => ({ user: { id: USER }, csrf: 'x', day: '2026-12-09', timezone: 'America/Monterrey' })),
     config: jest.fn(async (): Promise<ConfigData> => ({ locations: [{ id: 1, code: 'DEMO-01', label: 'Mesa', kind: 'pending', active: 1 }], catalog: [{ id: 3, name: 'Ajuste de cintura', active: 1 }], workers: [] })),
     orders: jest.fn(async (q: { state?: string; page?: number }) => {
       const all = [...server.values()].filter((o) => (q.state === 'ready' ? o.state === 'ready' : o.state !== 'ready' && o.state !== 'delivered' && o.state !== 'cancelled'));
@@ -334,6 +365,26 @@ describe('sincronización', () => {
     expect((await cache.listOrders(db, {}, CTX)).orders.map((o) => o.id).sort()).toEqual([50, 51]);
     expect(await readLastSync(db)).toBe(NOW.toISOString());
     expect(await cache.readConfig(db)).not.toBeNull();
+  });
+
+  it('aprovecha una sesión ya verificada y evita la segunda consulta al entrar', async () => {
+    const db = await createTestDb();
+    const { api } = fakeApi();
+    await outbox.enqueueOrder(db, USER, payload('nc-clave-sync-000031'), 'uno', NOW.toISOString());
+    expect(await run(db, api, { sessionVerified: true })).toMatchObject({ sent: 1, pulled: true });
+    expect(api.me).not.toHaveBeenCalled();
+  });
+
+  it('si la PC responde con otro usuario conserva el dueño de la copia y la cola', async () => {
+    const db = await createTestDb();
+    await claimCache(db, 2);
+    const { api } = fakeApi({ me: jest.fn(async () => ({ user: { id: 2 } })) });
+    await outbox.enqueueOrder(db, USER, payload('nc-clave-sync-000032'), 'uno', NOW.toISOString());
+
+    await expect(run(db, api)).rejects.toMatchObject({ kind: 'unauthorized' });
+    expect(api.createOrder).not.toHaveBeenCalled();
+    expect(await readCacheUser(db)).toBe(2);
+    expect(await outbox.pendingItems(db, USER)).toHaveLength(1);
   });
 
   it('le dice a la PC cuántos paquetes faltan antes y después de subirlos', async () => {
@@ -463,6 +514,42 @@ describe('sincronización', () => {
     const result = await run(db, api);
     expect(result).toMatchObject({ pulled: true, stoppedBy: null });
     expect((await cache.listOrders(db, {}, CTX)).orders).toEqual([]);
+  });
+
+  it('al fallar una descarga espera las que empezaron y no arranca otras ni marca la vuelta completa', async () => {
+    const db = await createTestDb();
+    const { api, server } = fakeApi();
+    for (const id of [21, 22, 23]) server.set(id, detail(id));
+    let signalStarted!: () => void;
+    let resume!: () => void;
+    const started = new Promise<void>((resolve) => { signalStarted = resolve; });
+    const paused = new Promise<void>((resolve) => { resume = resolve; });
+    api.order.mockImplementation(async (id: number) => {
+      if (id === 21) {
+        await started;
+        throw new ApiError('timeout', null, 'Se agotó la espera.');
+      }
+      signalStarted();
+      await paused;
+      return detail(id);
+    });
+
+    let finished = false;
+    const sync = run(db, api, { concurrency: 2 }).then((result) => {
+      finished = true;
+      return result;
+    });
+    await started;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    try {
+      expect(finished).toBe(false);
+    } finally {
+      resume();
+    }
+    expect(await sync).toMatchObject({ pulled: false, stoppedBy: 'offline' });
+    expect(api.order.mock.calls).toEqual([[21], [22]]);
+    expect(await cache.orderFromCache(db, 22, CTX)).toMatchObject({ id: 22 });
+    expect(await readLastSync(db)).toBeNull();
   });
 
   it('quita de la copia los entregados y cancelados de hace más de 30 días', async () => {

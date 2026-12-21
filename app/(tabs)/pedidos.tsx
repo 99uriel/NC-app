@@ -1,7 +1,11 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { HandCoins, MapPinOff, PackageCheck, Scissors, Search } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { useState } from 'react';
+import HandCoins from 'lucide-react-native/icons/hand-coins';
+import MapPinOff from 'lucide-react-native/icons/map-pin-off';
+import PackageCheck from 'lucide-react-native/icons/package-check';
+import Scissors from 'lucide-react-native/icons/scissors';
+import Search from 'lucide-react-native/icons/search';
+import { useMemo, useState } from 'react';
 import { FlatList, LayoutAnimation, Pressable, RefreshControl, TextInput, View } from 'react-native';
 
 import { useAuth } from '../../src/auth/AuthProvider';
@@ -81,20 +85,28 @@ export default function PedidosScreen() {
         </View>
       ) : null}
 
-      {filter === 'unpaid' ? <UnpaidList query={query} /> : <OrdersList key={`${filter}|${query}|${mark}`} filter={filter} query={query} />}
+      {filter === 'unpaid' ? (
+        <UnpaidList query={query} />
+      ) : (
+        <OrdersList key={JSON.stringify([filter, query])} filter={filter} query={query} mark={mark} />
+      )}
     </Screen>
   );
 }
 
-function OrdersList({ filter, query }: { filter: string; query: string }) {
-  const { read } = useAuth();
-  const [page, setPage] = useState(1);
+function OrdersList({ filter, query, mark }: { filter: string; query: string; mark: string }) {
+  const { read, offline, syncNow } = useAuth();
+  // Una entrada desde Inicio reinicia la página sin descartar una primera página ya cargada.
+  const [pagination, setPagination] = useState({ mark, page: 1 });
+  const page = pagination.mark === mark ? pagination.page : 1;
+  if (pagination.mark !== mark) setPagination({ mark, page: 1 });
+  const setPage = (next: number) => setPagination({ mark, page: next });
   const { data, error, loading, refreshing, reload, retry } = useLoad(() => {
     const q = { q: query, state: filter === 'all' ? undefined : filter, page };
-    const offline = (db: Parameters<typeof listOrders>[0], ctx: Parameters<typeof listOrders>[2]) => listOrders(db, q, ctx);
-    if (filter === 'unassigned') return read((c) => unassignedOrders(c, query), offline);
-    return read((c) => c.orders(q), offline);
-  }, page);
+    const fromCache = (db: Parameters<typeof listOrders>[0], ctx: Parameters<typeof listOrders>[2]) => listOrders(db, q, ctx);
+    if (filter === 'unassigned') return read((c) => unassignedOrders(c, query), fromCache);
+    return read((c) => c.orders(q), fromCache);
+  }, page, { offline, reconnect: syncNow });
 
   if (error && !data) return <ErrorBox message={error} onRefresh={retry} />;
   if (loading || !data) return <Loading />;
@@ -134,17 +146,20 @@ function OrdersList({ filter, query }: { filter: string; query: string }) {
 
 // Pendientes de cobro: la PC da los saldos por pedido; sin conexión, la copia local.
 function UnpaidList({ query }: { query: string }) {
-  const { read } = useAuth();
+  const { read, offline, syncNow } = useAuth();
   const router = useRouter();
   const { data, error, loading, refreshing, reload, retry } = useLoad(
     () => read((c) => c.balances(), (db) => unpaidFromCache(db)),
     'unpaid',
+    { offline, reconnect: syncNow },
   );
+  const { rows, total } = useMemo(() => {
+    const rows = data ? unpaidRows(data, query) : [];
+    return { rows, total: rows.reduce((sum, row) => sum + row.balance_minor, 0) };
+  }, [data, query]);
 
   if (error && !data) return <ErrorBox message={error} onRefresh={retry} />;
   if (loading || !data) return <Loading />;
-  const rows = unpaidRows(data, query);
-  const total = rows.reduce((sum, row) => sum + row.balance_minor, 0);
   return (
     <FlatList
       className="mt-1"

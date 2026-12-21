@@ -11,10 +11,12 @@ import { readyFromCache } from '../src/sync/cache';
 const REFRESH_MS = 15000;
 
 export default function ListosScreen() {
-  const { read } = useAuth();
+  const { read, offline, syncNow } = useAuth();
   const router = useRouter();
   const { data, error, loading, refreshing, reload, retry } = useLoad(() => read((c) => c.ready(), (db) => readyFromCache(db)), 'ready', {
     intervalMs: REFRESH_MS,
+    offline,
+    reconnect: syncNow,
   });
 
   return (

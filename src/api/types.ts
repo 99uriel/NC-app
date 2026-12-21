@@ -177,7 +177,7 @@ export type PaymentMethod = 'cash' | 'transfer';
 // reconoce un reintento por request_key y por el contenido exacto (hash del JSON).
 export interface NewOrderPayload {
   client: { id: number | null; name: string; phone: string; confirm_new: boolean; measurements?: string };
-  // notes: nota interna del servicio (medidas, detalles), hasta 500 letras.
+  // notes: detalle del servicio que puede aparecer en el ticket de la PC, hasta 500 letras.
   items: { description: string; quantity: number; unit_minor: number; catalog_id: number | null; notes?: string }[];
   garments: string[];
   due_local: string;
@@ -188,10 +188,15 @@ export interface NewOrderPayload {
   request_key: string;
 }
 
+export type ExpenseMethod = 'transfer' | 'card' | 'external_cash';
+
 // Cuerpo de POST /api/operativo/sales/expenses (gasto del taller). Lleva request_key: reenviarlo
 // igual no lo duplica.
 export interface ExpensePayload {
   category: string;
+  // Las capturas de versiones anteriores siguen en la cola sin estos campos.
+  method?: ExpenseMethod;
+  concept?: string;
   date: string; // día del gasto, "2026-12-10"
   amount_minor: number;
   request_key: string;
