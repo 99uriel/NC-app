@@ -85,11 +85,11 @@ const SUMMARY_BATCH_SIZE = 80;
 
 export async function saveSummaries(db: Db, orders: OrderSummary[], nowIso: string): Promise<void> {
   if (orders.length === 0) return;
-  await db.transaction(async () => {
+  await db.transaction(async (tx) => {
     for (let start = 0; start < orders.length; start += SUMMARY_BATCH_SIZE) {
       const batch = orders.slice(start, start + SUMMARY_BATCH_SIZE);
       const placeholders = batch.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
-      await db.run(
+      await tx.run(
         `INSERT INTO cache_orders (id, folio, state, due_local, due_at, created_at, name, name_normalized,
                                    summary, locations, listed_at)
          VALUES ${placeholders}
@@ -105,8 +105,8 @@ export async function saveSummaries(db: Db, orders: OrderSummary[], nowIso: stri
 }
 
 export async function saveDetail(db: Db, order: OrderDetail, nowIso: string): Promise<void> {
-  await db.transaction(async () => {
-    await db.run(
+  await db.transaction(async (tx) => {
+    await tx.run(
       `INSERT INTO cache_orders (id, folio, state, due_local, due_at, created_at, name, name_normalized, phone,
                                  client_id, summary, locations, detail, detail_at, listed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -121,7 +121,7 @@ export async function saveDetail(db: Db, order: OrderDetail, nowIso: string): Pr
         JSON.stringify(order), nowIso, nowIso],
     );
     if (order.client_id) {
-      await db.run(
+      await tx.run(
         `INSERT INTO cache_clients (id, name, name_normalized, phone, measurements, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, name_normalized = excluded.name_normalized,
@@ -136,9 +136,9 @@ export async function saveDetail(db: Db, order: OrderDetail, nowIso: string): Pr
 }
 
 export async function saveClients(db: Db, hits: ClientHit[], nowIso: string): Promise<void> {
-  await db.transaction(async () => {
+  await db.transaction(async (tx) => {
     for (const c of hits) {
-      await db.run(
+      await tx.run(
         `INSERT INTO cache_clients (id, name, name_normalized, phone, updated_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, name_normalized = excluded.name_normalized,
            phone = excluded.phone, updated_at = excluded.updated_at`,
@@ -162,12 +162,12 @@ export async function readConfig(db: Db): Promise<ConfigData | null> {
 }
 
 export async function clearCache(db: Db): Promise<void> {
-  await db.transaction(async () => {
-    await db.run('DELETE FROM cache_orders');
-    await db.run('DELETE FROM cache_clients');
-    await db.run('DELETE FROM cache_config');
+  await db.transaction(async (tx) => {
+    await tx.run('DELETE FROM cache_orders');
+    await tx.run('DELETE FROM cache_clients');
+    await tx.run('DELETE FROM cache_config');
     // Sin copia, la siguiente vuelta tiene que ser completa.
-    await db.run('DELETE FROM local_meta WHERE key IN (?, ?, ?)', [SYNC_SINCE_KEY, FULL_SYNC_KEY, LAST_SYNC_KEY]);
+    await tx.run('DELETE FROM local_meta WHERE key IN (?, ?, ?)', [SYNC_SINCE_KEY, FULL_SYNC_KEY, LAST_SYNC_KEY]);
   });
 }
 

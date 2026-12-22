@@ -154,12 +154,20 @@ describe('copia local: lectura sin conexión', () => {
 
   it('guarda 161 resúmenes en tres llamadas y lleva solo 51 filas a la primera página', async () => {
     await cache.saveDetail(db, detail(100, { phone: '8100000010' }), NOW.toISOString());
-    const write = jest.spyOn(db, 'run');
+    const writes: (number | undefined)[] = [];
+    const transaction = db.transaction;
+    jest.spyOn(db, 'transaction').mockImplementation((work) => transaction((tx) => work({
+      ...tx,
+      run: (sql, params) => {
+        writes.push(params?.length);
+        return tx.run(sql, params);
+      },
+    })));
     const read = jest.spyOn(db, 'all');
     const many = Array.from({ length: 161 }, (_, i) => summary(100 + i));
 
     await cache.saveSummaries(db, many, NOW.toISOString());
-    expect(write.mock.calls.map(([, params]) => params?.length)).toEqual([880, 880, 11]);
+    expect(writes).toEqual([880, 880, 11]);
     expect(await db.first('SELECT COUNT(*) AS total FROM cache_orders')).toEqual({ total: 167 });
     expect(await cache.orderFromCache(db, 100, CTX)).toMatchObject({ phone: '8100000010' });
 
@@ -215,10 +223,10 @@ describe('transacciones', () => {
     const db = await createTestDb();
     const log: string[] = [];
     const slow = (name: string, ms: number) =>
-      db.transaction(async () => {
+      db.transaction(async (tx) => {
         log.push(`${name}:inicio`);
         await new Promise((resolve) => setTimeout(resolve, ms));
-        await db.run('INSERT OR REPLACE INTO local_meta (key, value) VALUES (?, ?)', [name, 'ok']);
+        await tx.run('INSERT OR REPLACE INTO local_meta (key, value) VALUES (?, ?)', [name, 'ok']);
         log.push(`${name}:fin`);
       });
     await Promise.all([slow('a', 30), slow('b', 5), slow('c', 1)]);
@@ -227,15 +235,32 @@ describe('transacciones', () => {
 
   it('un error deshace todo y no bloquea a las siguientes', async () => {
     const db = await createTestDb();
-    const failing = db.transaction(async () => {
-      await db.run("INSERT INTO local_meta (key, value) VALUES ('x', '1')");
+    const failing = db.transaction(async (tx) => {
+      await tx.run("INSERT INTO local_meta (key, value) VALUES ('x', '1')");
       throw new Error('falla a propósito');
     });
     await expect(failing).rejects.toThrow('falla a propósito');
-    await db.transaction(async () => {
-      await db.run("INSERT INTO local_meta (key, value) VALUES ('y', '2')");
+    await db.transaction(async (tx) => {
+      await tx.run("INSERT INTO local_meta (key, value) VALUES ('y', '2')");
     });
     expect((await db.all<{ key: string }>('SELECT key FROM local_meta')).map((r) => r.key)).toEqual(['y']);
+  });
+
+  it('un pedido capturado mientras otra transacción falla no se pierde', async () => {
+    const db = await createTestDb();
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const download = db.transaction(async () => {
+      await paused;
+      throw new Error('se cortó la descarga');
+    });
+    const failed = expect(download).rejects.toThrow('se cortó la descarga');
+    await new Promise((resolve) => setImmediate(resolve)); // la transacción ya está abierta
+    const saved = db.run("INSERT INTO local_meta (key, value) VALUES ('pending_payment:7', '{}')");
+    release();
+    await failed;
+    await saved;
+    expect(await db.first("SELECT key FROM local_meta WHERE key = 'pending_payment:7'")).not.toBeNull();
   });
 
   it('descargar varios pedidos en paralelo guarda todos', async () => {

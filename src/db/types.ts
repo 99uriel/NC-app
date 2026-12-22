@@ -13,5 +13,6 @@ export interface Db {
   run(sql: string, params?: SqlValue[]): Promise<RunResult>;
   all<T>(sql: string, params?: SqlValue[]): Promise<T[]>;
   first<T>(sql: string, params?: SqlValue[]): Promise<T | null>;
-  transaction<T>(work: () => Promise<T>): Promise<T>;
+  // Dentro de `work` se usa `tx`: escribir en la base de fuera esperaría a que termine esta transacción.
+  transaction<T>(work: (tx: Db) => Promise<T>): Promise<T>;
 }

@@ -1,14 +1,13 @@
 import * as SQLite from 'expo-sqlite';
 
 import { initSchema } from './init';
-import { createTransactionQueue } from './serial';
+import { queuedDb } from './serial';
 import type { Db } from './types';
 
 export const DB_NAME = 'nc-operativo.db';
 
 function fromExpo(raw: SQLite.SQLiteDatabase): Db {
-  const enqueue = createTransactionQueue();
-  return {
+  const db: Db = {
     exec: (sql) => raw.execAsync(sql),
     run: async (sql, params = []) => {
       const result = await raw.runAsync(sql, params);
@@ -16,17 +15,16 @@ function fromExpo(raw: SQLite.SQLiteDatabase): Db {
     },
     all: (sql, params = []) => raw.getAllAsync(sql, params),
     first: async (sql, params = []) => (await raw.getFirstAsync(sql, params)) ?? null,
-    // Una a la vez. No anidar transacciones.
-    transaction<T>(work: () => Promise<T>): Promise<T> {
-      return enqueue(async () => {
-        let result!: T;
-        await raw.withTransactionAsync(async () => {
-          result = await work();
-        });
-        return result;
+    async transaction<T>(work: (tx: Db) => Promise<T>): Promise<T> {
+      let result!: T;
+      await raw.withTransactionAsync(async () => {
+        result = await work(db);
       });
+      return result;
     },
   };
+  // Una escritura o transacción a la vez. No anidar transacciones.
+  return queuedDb(db);
 }
 
 // Abre la base del celular y crea sus tablas.
