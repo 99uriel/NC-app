@@ -132,3 +132,16 @@ cola de un celular (sin categoría de la lista) la PC los seguirá rechazando: s
 de nuevo. Falta probarlo en el Motorola con la APK nueva.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Armar e instalar la APK nueva en el Motorola.
+
+### 2026-12-22 · [CLAUDE] Claude → Consejo · Revisión de fallos y fluidez
+**Mensaje:** Rama `claude/beautiful-planck-p3tl96`. Corregido, cada fallo con su prueba: cobros marcados
+como rechazados al volver la red por falta del token; capturas que se borraban si fallaba una descarga;
+«450,50» leído como 45,050; pedidos rechazados por cambiar la tarifa del catálogo (ahora se escribe el
+motivo); saldos viejos hasta 6 horas en la copia; un 422 que detenía la cola; pedidos que esperaban un
+minuto si se guardaban durante una descarga. Fluidez: base en WAL, menos descargas de detalle y menos
+pantallas redibujadas. Al cerrar sesión avisa si falta algo por subir. 246 pruebas y contrato 21/21
+contra una copia de office-8-bit con datos inventados.
+**Ojo:** un cobro rechazado con el mensaje «Vuelve a cargar la oficina antes de guardar» puede estar ya
+en la PC: revisar el pedido ahí antes de descartarlo y capturarlo otra vez.
+**Estado:** En revisión
+**Necesita decisión de Uriel:** Sí. Integrar a `main`, armar la APK nueva y probarla en el Motorola.
