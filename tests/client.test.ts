@@ -40,6 +40,20 @@ describe('cliente de la API de NC', () => {
     expect(fetchImpl.mock.calls[2][1].headers['X-NC-CSRF']).toBe('abc123'); // POST logout
   });
 
+  it('si abrió sin conexión, pide el token antes de la primera escritura', async () => {
+    const session = { user: { id: 1, username: 'demo', name: 'D', role: 'nancy' }, csrf: 'abc123' };
+    const fetchImpl = jest.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/me')) return reply(200, session);
+      // Como la PC: sin token, 403.
+      return (init.headers as Record<string, string>)['X-NC-CSRF'] === 'abc123' ? reply(200, { id: 7 }) : reply(403, { error: 'Vuelve a cargar la oficina antes de guardar.' });
+    });
+    const client = createClient({ baseUrl: BASE, fetchImpl: fetchImpl as unknown as typeof fetch });
+    const payment = { kind: 'partial', method: 'cash', amount_minor: 100, reference: '', version: 1, request_key: 'nc-prueba-token-0001' } as const;
+    await expect(client.addPayment(7, payment)).resolves.toEqual({ id: 7 });
+    await client.addPayment(7, payment);
+    expect(fetchImpl.mock.calls.map(([url]) => url.replace(`${BASE}/api/operativo/`, ''))).toEqual(['me', 'orders/7/payment', 'orders/7/payment']);
+  });
+
   it('manda el conteo de pendientes en cada llamada, solo cuando lo hay', async () => {
     const fetchImpl = jest.fn().mockResolvedValue(reply(200, { user: { id: 1, username: 'demo', name: 'D', role: 'nancy' } }));
     const client = createClient({ baseUrl: BASE, fetchImpl });

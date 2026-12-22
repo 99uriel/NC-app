@@ -45,8 +45,9 @@ async function post(path: string, body: unknown, fetchImpl: typeof fetch) {
 maybe('contrato con el servidor real', () => {
   describe('modo demo (usuario nancy, pedidos ficticios)', () => {
     let client: NcClient;
+    let jar: typeof fetch;
     beforeAll(async () => {
-      const jar = cookieFetch();
+      jar = cookieFetch();
       const started = await post('/api/operativo-demo/start', {}, jar);
       expect(started.status).toBe(200);
       client = createClient({ baseUrl: URL_BASE as string, fetchImpl: jar, apiPath: '/api/operativo-demo/' });
@@ -212,6 +213,23 @@ maybe('contrato con el servidor real', () => {
       const settled = await client.addPayment(created.id, { kind: 'settlement', method: 'cash', amount_minor: 30000, reference: '', version: again.version, request_key: key('cobro-0003') });
       expect(settled.balance_minor).toBe(0);
       expect(settled.payments?.map((p) => p.kind)).toEqual(['partial', 'settlement']);
+    });
+
+    it('cobro guardado sin respuesta: al reabrir la app sin conexión y reintentar, la PC lo reconoce', async () => {
+      const { day } = await client.home();
+      const created = await client.createOrder(
+        newOrder(nextWorkday(day), key('pedido-0009'), {
+          client: { id: null, name: `Clienta Reabrir ${RUN}`, phone: `8194${PHONE}`, confirm_new: false },
+          payment: { kind: 'pending', method: 'cash', amount_minor: 0 },
+        }) as never,
+      );
+      const payload = { kind: 'partial' as const, method: 'cash' as const, amount_minor: 10000, reference: '', version: created.version, request_key: key('cobro-0009') };
+      await client.addPayment(created.id, payload); // la respuesta nunca llegó al celular
+      // Cliente nuevo con la misma sesión (cookie), como al abrir la app sin conexión: todavía no llama a `me`.
+      const reopened = createClient({ baseUrl: URL_BASE as string, fetchImpl: jar, apiPath: '/api/operativo-demo/' });
+      const again = await reopened.addPayment(created.id, payload);
+      expect(again.payments).toHaveLength(1);
+      expect(again.paid_minor).toBe(10000);
     });
 
     it('detalle del servicio, asignación con versión, saldo y ticket', async () => {

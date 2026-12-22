@@ -91,6 +91,23 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
   let csrf: string | null = null;
   let queue: QueueReport | null = null;
 
+  async function me(deadline?: number): Promise<SessionInfo> {
+    const body = await request('GET', 'me', undefined, deadline);
+    // Sin sesión, el servidor responde 200 sin usuario: para la app es "inicia sesión".
+    const root = (body ?? {}) as Record<string, unknown>;
+    if (!root.user) throw new ApiError('unauthorized', 401, 'Inicia sesión para continuar.');
+    const session = parseSession(body);
+    csrf = session.csrf ?? csrf;
+    return session;
+  }
+
+  // La app puede abrir sin conexión y escribir antes de la primera sincronización. Sin token, la PC
+  // responde 403 y un cobro ya guardado en ella se marcaría como rechazado: primero se pide el token.
+  async function post(path: string, body: unknown): Promise<unknown> {
+    if (!csrf) await me();
+    return request('POST', path, body);
+  }
+
   async function request(method: 'GET' | 'POST', path: string, body?: unknown, deadline = timeoutMs): Promise<unknown> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -173,15 +190,7 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
       csrf = session.csrf;
       return session;
     },
-    async me(deadline?: number): Promise<SessionInfo> {
-      const body = await request('GET', 'me', undefined, deadline);
-      // Sin sesión, el servidor responde 200 sin usuario: para la app es "inicia sesión".
-      const root = (body ?? {}) as Record<string, unknown>;
-      if (!root.user) throw new ApiError('unauthorized', 401, 'Inicia sesión para continuar.');
-      const session = parseSession(body);
-      csrf = session.csrf ?? csrf;
-      return session;
-    },
+    me,
     async home(): Promise<HomeData> {
       return (await request('GET', 'home')) as HomeData;
     },
@@ -207,15 +216,15 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     },
     // Crea el pedido. Reenviar el mismo cuerpo (mismo request_key) devuelve el pedido ya creado.
     async createOrder(payload: NewOrderPayload): Promise<OrderDetail> {
-      return (await request('POST', 'orders', payload)) as OrderDetail;
+      return (await post('orders', payload)) as OrderDetail;
     },
     // Registra un cobro. Reenviar el mismo cuerpo devuelve el pedido sin duplicar el cobro.
     async addPayment(orderId: number, payload: PaymentPayload): Promise<OrderDetail> {
-      return (await request('POST', `orders/${orderId}/payment`, payload)) as OrderDetail;
+      return (await post(`orders/${orderId}/payment`, payload)) as OrderDetail;
     },
     // Pone todas las prendas sin entregar en una ubicación. Solo en línea: lleva la versión del pedido.
     async moveGarments(orderId: number, locationId: number, version: number): Promise<OrderDetail> {
-      return (await request('POST', `orders/${orderId}/move`, { location_id: locationId, version })) as OrderDetail;
+      return (await post(`orders/${orderId}/move`, { location_id: locationId, version })) as OrderDetail;
     },
     // Saldos por cobrar de todos los pedidos (requiere sales.read).
     async balances(): Promise<Balances> {
@@ -223,25 +232,25 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     },
     // Ticket con QR del pedido (requiere tickets.issue). Si nada cambió, la PC devuelve el mismo.
     async issueTicket(orderId: number): Promise<Ticket> {
-      return (await request('POST', `orders/${orderId}/tickets`, { kind: 'order' })) as Ticket;
+      return (await post(`orders/${orderId}/tickets`, { kind: 'order' })) as Ticket;
     },
     // Registra un gasto del taller. Reenviar el mismo cuerpo devuelve el mismo gasto.
     async addExpense(payload: ExpensePayload): Promise<{ id: number }> {
-      return (await request('POST', 'sales/expenses', payload)) as { id: number };
+      return (await post('sales/expenses', payload)) as { id: number };
     },
     async cash(day: string): Promise<CashState> {
       return (await request('GET', `cash${queryString({ date: day })}`)) as CashState;
     },
     // Sin request_key en la PC: solo en línea, nunca por la cola.
     async closeCash(payload: CashClosePayload): Promise<CashState> {
-      return (await request('POST', 'cash', payload)) as CashState;
+      return (await post('cash', payload)) as CashState;
     },
     async approveCash(payload: CashApprovePayload): Promise<CashState> {
-      return (await request('POST', 'cash/approve', payload)) as CashState;
+      return (await post('cash/approve', payload)) as CashState;
     },
     async logout(): Promise<void> {
       try {
-        await request('POST', 'logout', {});
+        await post('logout', {});
       } finally {
         csrf = null;
       }
