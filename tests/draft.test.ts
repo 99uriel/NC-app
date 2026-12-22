@@ -40,7 +40,12 @@ describe('importes', () => {
     expect(cents('450')).toBe(45000);
     expect(cents('450.5')).toBe(45050);
     expect(cents('1,200.25')).toBe(120025);
+    expect(cents('1,234,567')).toBe(123456700);
     expect(cents('4.505')).toBeNull();
+    // Coma con uno o dos números al final: son centavos, igual que en la PC. "450,50" no son $45,050.00.
+    expect(cents('450,50')).toBe(45050);
+    expect(cents('85,5')).toBe(8550);
+    for (const typo of ['12,34,567', '1200,000', '1,200,5', ',500', '1,20.5']) expect(cents(typo)).toBeNull();
     expect(cents('abc')).toBeNull();
     expect(cents('')).toBeNull();
   });

@@ -142,10 +142,12 @@ export function pesos(minor: number): string {
   return minor % 100 === 0 ? String(minor / 100) : `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, '0')}`;
 }
 
-// "450", "450.5", "1,200.25" -> centavos. Null si no es un importe válido (hasta 2 decimales).
+// "450", "450.5", "450,50", "1,200.25" -> centavos. Null si no es un importe válido (hasta 2 decimales).
+// La coma separa miles solo si le siguen tres números; con uno o dos al final son centavos, como en la PC.
 export function cents(value: string): number | null {
-  const text = value.trim().replace(/,/g, '');
-  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
+  const typed = value.trim();
+  if (!/^(?:\d+(?:[.,]\d{1,2})?|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?)$/.test(typed)) return null;
+  const text = typed.replace(/,(\d{1,2})$/, '.$1').replace(/,/g, '');
   const [whole, decimal = ''] = text.split('.');
   const amount = Number(whole) * 100 + Number(decimal.padEnd(2, '0'));
   return Number.isSafeInteger(amount) ? amount : null;
