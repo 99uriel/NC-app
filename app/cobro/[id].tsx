@@ -5,7 +5,7 @@ import { Text } from '../../src/components/Text';
 
 import { ApiError } from '../../src/api/errors';
 import type { OrderDetail, PaymentMethod } from '../../src/api/types';
-import { errorText, useAuth } from '../../src/auth/AuthProvider';
+import { errorText, useAuth, useSync } from '../../src/auth/AuthProvider';
 import { Card, Chip, ErrorBox, Loading, Screen, ScreenHeader } from '../../src/components/ui';
 import { money, pesos, receivedDay } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
@@ -34,7 +34,8 @@ function Row({ label, value, tone }: { label: string; value: string; tone?: 'vin
 export default function CobroScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
-  const { user, db, timezone, can, read, request, refreshQueue, sync, offline, syncNow } = useAuth();
+  const { user, db, timezone, can, read, request, refreshQueue, offline, syncNow } = useAuth();
+  const sync = useSync();
   const allowed = can('payments.create');
   const { data, error, loading, refreshing, reload, retry } = useLoad(
     async () => (allowed ? read((c) => c.order(orderId), (d, ctx) => orderFromCache(d, orderId, ctx)) : null),

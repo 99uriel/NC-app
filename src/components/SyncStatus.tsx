@@ -2,13 +2,14 @@ import { useRouter } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { Text } from './Text';
 
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth, useSync } from '../auth/AuthProvider';
 import { syncCaption } from '../format';
 
 // "Sin conexión · 2 por enviar · Última sincronización: hoy 10:32" y botón Sincronizar.
 export function SyncStatus({ link = true }: { link?: boolean }) {
   const router = useRouter();
-  const { offline, sync, syncNow, timezone } = useAuth();
+  const { offline, syncNow, timezone } = useAuth();
+  const sync = useSync();
   const parts = [offline ? 'Sin conexión' : 'En línea'];
   if (sync.pending > 0) parts.push(`${sync.pending} por enviar`);
   if (sync.needsReview > 0) parts.push(`${sync.needsReview} por revisar`);

@@ -32,15 +32,23 @@ jest.mock('../src/db', () => ({
 jest.mock('../src/api/client', () => ({ createClient: () => mockApi }));
 
 /* eslint-disable import/first */
-import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
+import { AuthProvider, useAuth, useSync } from '../src/auth/AuthProvider';
 /* eslint-enable import/first */
 
 const USER: NcUser = { id: 1, username: 'demo', name: 'Usuario Demo', role: 'nancy', roleLabel: 'Demo', permissions: {}, notices: false };
 const offlineError = () => new ApiError('network', null, 'sin red');
 
 let state: ReturnType<typeof useAuth>;
+let sync: ReturnType<typeof useSync>;
+function SyncProbe() {
+  const info = useSync();
+  useLayoutEffect(() => { sync = info; }, [info]);
+  return null;
+}
+let renders = 0;
 function Probe() {
   const auth = useAuth();
+  renders += 1;
   useLayoutEffect(() => { state = auth; }, [auth]);
   return null;
 }
@@ -52,6 +60,7 @@ async function start() {
     tree = create(
       <AuthProvider>
         <Probe />
+        <SyncProbe />
       </AuthProvider>,
     );
   });
@@ -81,7 +90,7 @@ describe('sesión y sincronización', () => {
     // Intentó sincronizar al entrar y siguió sin conexión.
     expect(mockApi.me.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(mockApi.me.mock.calls[0]).toEqual([2500]);
-    expect(state.sync.running).toBe(false);
+    expect(sync.running).toBe(false);
   });
 
   it('al volver a la app al día siguiente, "hoy" ya es el día nuevo', async () => {
@@ -139,7 +148,7 @@ describe('sesión y sincronización', () => {
     await start();
     expect(state.status).toBe('signedIn');
     expect(state.offline).toBe(false);
-    expect(state.sync.lastSync).not.toBeNull();
+    expect(sync.lastSync).not.toBeNull();
     expect(mockApi.me).toHaveBeenCalledTimes(1);
     const saved = await readLastUser<Record<string, unknown>>(mockDb);
     expect(saved).toEqual({ user: USER, timezone: 'America/Monterrey' });
@@ -211,7 +220,18 @@ describe('sesión y sincronización', () => {
     });
     expect(mockApi.createOrder).toHaveBeenCalledTimes(1);
     expect(await sentOrderId(mockDb, 'nc-clave-tarde-0001')).toBe(5);
-    expect(state.sync).toMatchObject({ running: false, pending: 0 });
+    expect(sync).toMatchObject({ running: false, pending: 0 });
+  });
+
+  it('sincronizar no vuelve a dibujar las pantallas que no muestran la sincronización', async () => {
+    await saveServerUrl(mockDb, 'https://192.168.1.50:8443');
+    mockApi.me.mockResolvedValue({ user: USER, day: '2026-12-09', timezone: 'America/Monterrey' });
+    mockApi.config.mockResolvedValue({ locations: [], catalog: [], workers: [] });
+    mockApi.orders.mockResolvedValue({ orders: [], more: false });
+    await start();
+    renders = 0;
+    await act(async () => state.syncNow());
+    expect(renders).toBe(0);
   });
 
   it('cerrar sesión quita la entrada sin conexión', async () => {

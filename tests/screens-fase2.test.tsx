@@ -20,6 +20,7 @@ const mockRouter = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), repl
 
 jest.mock('../src/auth/AuthProvider', () => ({
   useAuth: () => mockUseAuth(),
+  useSync: () => mockUseAuth().sync,
   errorText: () => 'No se pudo conectar con la PC.',
 }));
 jest.mock('expo-router', () => {

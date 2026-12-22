@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { Alert, FlatList, Pressable, RefreshControl, View } from 'react-native';
 import { Text } from '../src/components/Text';
 
-import { useAuth } from '../src/auth/AuthProvider';
+import { useAuth, useSync } from '../src/auth/AuthProvider';
 import { SyncStatus } from '../src/components/SyncStatus';
 import { Card, Empty, ErrorBox, Loading, Screen, ScreenHeader } from '../src/components/ui';
 import { money } from '../src/format';
@@ -22,7 +22,8 @@ const STATUS: Record<OutboxItem['status'], string> = {
 };
 
 export default function PendientesScreen() {
-  const { db, user, sync, syncNow, refreshQueue, can } = useAuth();
+  const { db, user, syncNow, refreshQueue, can } = useAuth();
+  const sync = useSync();
   const router = useRouter();
   // Cobros y gastos que la PC rechazó: cuentan en «por revisar», así que también se listan aquí.
   const { data, error, loading, retry } = useLoad(

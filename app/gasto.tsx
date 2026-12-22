@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { Text } from '../src/components/Text';
 
-import { errorText, useAuth } from '../src/auth/AuthProvider';
+import { errorText, useAuth, useSync } from '../src/auth/AuthProvider';
 import { Card, Chip, Screen, ScreenHeader } from '../src/components/ui';
 import { dayInZone, longDay, money } from '../src/format';
 import { useLoad } from '../src/hooks/useLoad';
@@ -15,7 +15,8 @@ import type { PendingExpense } from '../src/sync/expenses';
 const two = (n: number) => String(n).padStart(2, '0');
 
 export default function GastoScreen() {
-  const { user, db, day, timezone, can, request, refreshQueue, sync } = useAuth();
+  const { user, db, day, timezone, can, request, refreshQueue } = useAuth();
+  const sync = useSync();
   const today = day ?? dayInZone(new Date(), timezone);
   const [category, setCategory] = useState('');
   const [method, setMethod] = useState('');

@@ -44,7 +44,6 @@ interface AuthState {
   // La última llamada a la PC no llegó: se está mostrando la copia local.
   offline: boolean;
   db: Db | null;
-  sync: SyncInfo;
   // Nombre del último usuario, si se puede entrar sin conexión.
   lastUserName: string | null;
   login: (serverUrl: string, username: string, password: string) => Promise<void>;
@@ -60,6 +59,8 @@ interface AuthState {
 }
 
 const AuthContext = createContext<AuthState | null>(null);
+// Aparte: cambia en cada sincronización y solo unas pantallas lo muestran.
+const SyncContext = createContext<SyncInfo | null>(null);
 
 // Mientras haya algo por enviar o no haya conexión, se vuelve a intentar cada minuto.
 const RETRY_MS = 60_000;
@@ -348,18 +349,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const lastUserName = lastUser && serverUrl ? lastUser.user.name : null;
   const value = useMemo<AuthState>(
     () => ({
-      status, user, day, timezone, serverUrl, startupError, offline, db, sync, lastUserName,
+      status, user, day, timezone, serverUrl, startupError, offline, db, lastUserName,
       login, loginOffline, logout, request, read, can, syncNow, refreshQueue,
     }),
-    [status, user, day, timezone, serverUrl, startupError, offline, db, sync, lastUserName,
+    [status, user, day, timezone, serverUrl, startupError, offline, db, lastUserName,
       login, loginOffline, logout, request, read, can, syncNow, refreshQueue],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      <SyncContext.Provider value={sync}>{children}</SyncContext.Provider>
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthState {
   const value = useContext(AuthContext);
   if (!value) throw new Error('useAuth debe usarse dentro de AuthProvider.');
+  return value;
+}
+
+// Estado de la sincronización. Quien lo usa se vuelve a dibujar en cada vuelta.
+export function useSync(): SyncInfo {
+  const value = useContext(SyncContext);
+  if (!value) throw new Error('useSync debe usarse dentro de AuthProvider.');
   return value;
 }
