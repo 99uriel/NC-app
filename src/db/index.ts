@@ -30,6 +30,8 @@ function fromExpo(raw: SQLite.SQLiteDatabase): Db {
 // Abre la base del celular y crea sus tablas.
 export async function openDatabase(name: string = DB_NAME): Promise<Db> {
   const db = fromExpo(await SQLite.openDatabaseAsync(name));
+  // WAL: guardar cada pedido cuesta mucho menos. FULL: lo confirmado queda en el disco aunque se apague el celular.
+  await db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
   await initSchema(db);
   return db;
 }
