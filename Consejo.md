@@ -142,6 +142,7 @@ minuto si se guardaban durante una descarga. Fluidez: base en WAL, menos descarg
 pantallas redibujadas. Al cerrar sesión avisa si falta algo por subir. 246 pruebas y contrato 21/21
 contra una copia de office-8-bit con datos inventados.
 **Ojo:** un cobro rechazado con el mensaje «Vuelve a cargar la oficina antes de guardar» puede estar ya
-en la PC: revisar el pedido ahí antes de descartarlo y capturarlo otra vez.
-**Estado:** En revisión
-**Necesita decisión de Uriel:** Sí. Integrar a `main`, armar la APK nueva y probarla en el Motorola.
+en la PC: revisar el pedido ahí antes de descartarlo y capturarlo otra vez. Integrado a `main` por
+orden de Uriel.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Armar la APK nueva y probarla en el Motorola.
