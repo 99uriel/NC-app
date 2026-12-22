@@ -3,9 +3,10 @@ import { Text } from '../../src/components/Text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../../src/auth/AuthProvider';
+import { confirmLogout } from '../../src/auth/confirmLogout';
 
 export default function PerfilScreen() {
-  const { user, serverUrl, logout } = useAuth();
+  const { user, db, serverUrl, logout } = useAuth();
   return (
     <SafeAreaView className="flex-1 bg-marfil" edges={['top']}>
       <View className="flex-1 p-6">
@@ -21,7 +22,7 @@ export default function PerfilScreen() {
           <Text className="text-base text-cafe">{serverUrl ?? '—'}</Text>
         </View>
 
-        <Pressable onPress={logout} className="mt-8 items-center rounded-lg border border-cafe py-3">
+        <Pressable onPress={() => void confirmLogout(db, user?.id, logout)} className="mt-8 items-center rounded-lg border border-cafe py-3">
           <Text className="text-base font-semibold text-cafe">Cerrar sesión</Text>
         </Pressable>
       </View>

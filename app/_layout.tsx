@@ -5,9 +5,10 @@ import { StatusBar } from 'expo-status-bar';
 
 import { AppLock } from '../src/auth/AppLock';
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
+import { confirmLogout } from '../src/auth/confirmLogout';
 
 function Routes() {
-  const { status, logout } = useAuth();
+  const { status, user, db, logout } = useAuth();
   return (
     <>
       <Stack screenOptions={{ headerShown: false }}>
@@ -26,7 +27,7 @@ function Routes() {
           <Stack.Screen name="login" />
         </Stack.Protected>
       </Stack>
-      {status === 'signedIn' ? <AppLock onLogout={() => void logout()} /> : null}
+      {status === 'signedIn' ? <AppLock onLogout={() => void confirmLogout(db, user?.id, logout)} /> : null}
     </>
   );
 }

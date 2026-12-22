@@ -41,6 +41,7 @@ jest.mock('react-native-safe-area-context', () => {
 /* eslint-disable import/first */
 import NuevoPedidoScreen from '../app/nuevo-pedido';
 import PendientesScreen from '../app/pendientes';
+import PerfilScreen from '../app/(tabs)/perfil';
 import { SyncStatus } from '../src/components/SyncStatus';
 /* eslint-enable import/first */
 
@@ -526,6 +527,24 @@ describe('Pendientes por enviar', () => {
   it('sin nada capturado lo dice', async () => {
     setup();
     expect(texts(await render(<PendientesScreen />))).toContain('No hay pedidos capturados');
+  });
+});
+
+describe('Cerrar sesión', () => {
+  it('sin nada por subir, cierra; con capturas pendientes, avisa y espera la confirmación', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const logout = jest.fn(async () => {});
+    setup({ logout });
+    const tree = await render(<PerfilScreen />);
+    await press(tree, 'Cerrar sesión');
+    expect(logout).toHaveBeenCalledTimes(1);
+
+    await queue('Clienta Uno', 'nc-prueba-salir-0001');
+    await press(tree, 'Cerrar sesión');
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0][1]).toContain('Falta 1 captura por subir');
+    alert.mock.calls[0][2]?.find((b) => b.style === 'destructive')?.onPress?.();
+    expect(logout).toHaveBeenCalledTimes(2);
   });
 });
 
