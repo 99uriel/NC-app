@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "test": "jest",
+    "revisar": "tsc --noEmit && expo lint && jest",
     "test:contract": "jest --config jest.contract.config.js"
   },
   "dependencies": {

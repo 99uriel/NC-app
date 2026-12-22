@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Al subir otro cambio a la misma rama se cancela la revisión anterior.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   revisar:
     runs-on: ubuntu-latest
@@ -23,3 +28,5 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx expo lint
       - run: npx jest
+      # Las pruebas imitan partes del celular: esto confirma que la app completa se empaqueta para Android.
+      - run: npx expo export --platform android --output-dir "$RUNNER_TEMP/paquete"
