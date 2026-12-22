@@ -90,6 +90,8 @@ export function queryString(params: Record<string, string | number | undefined>)
 export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, apiPath = API_PATH }: ClientOptions) {
   let csrf: string | null = null;
   let queue: QueueReport | null = null;
+  // Tras cerrar sesión, la cookie del celular puede ser ya de otra persona.
+  let closed = false;
 
   async function me(deadline?: number): Promise<SessionInfo> {
     const body = await request('GET', 'me', undefined, deadline);
@@ -104,7 +106,8 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
   // La app puede abrir sin conexión y escribir antes de la primera sincronización. Sin token, la PC
   // responde 403 y un cobro ya guardado en ella se marcaría como rechazado: primero se pide el token.
   async function post(path: string, body: unknown): Promise<unknown> {
-    if (!csrf) await me();
+    if (!csrf && !closed) await me();
+    if (closed) throw new ApiError('unauthorized', 401, 'La sesión se cerró.');
     return request('POST', path, body);
   }
 
@@ -253,6 +256,7 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
         await post('logout', {});
       } finally {
         csrf = null;
+        closed = true;
       }
     },
   };

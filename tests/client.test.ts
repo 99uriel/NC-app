@@ -54,6 +54,17 @@ describe('cliente de la API de NC', () => {
     expect(fetchImpl.mock.calls.map(([url]) => url.replace(`${BASE}/api/operativo/`, ''))).toEqual(['me', 'orders/7/payment', 'orders/7/payment']);
   });
 
+  it('después de cerrar sesión no escribe nada, aunque ya haya entrado otra persona', async () => {
+    const other = { user: { id: 2, username: 'otra', name: 'Otra', role: 'nancy' }, csrf: 'de-otra-persona' };
+    const fetchImpl = jest.fn(async () => reply(200, other));
+    const client = createClient({ baseUrl: BASE, fetchImpl: fetchImpl as unknown as typeof fetch });
+    await client.login('demo', 'x');
+    await client.logout();
+    fetchImpl.mockClear();
+    await expect(client.addExpense({} as never)).rejects.toMatchObject({ kind: 'unauthorized' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('manda el conteo de pendientes en cada llamada, solo cuando lo hay', async () => {
     const fetchImpl = jest.fn().mockResolvedValue(reply(200, { user: { id: 1, username: 'demo', name: 'D', role: 'nancy' } }));
     const client = createClient({ baseUrl: BASE, fetchImpl });
