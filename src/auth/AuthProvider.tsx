@@ -87,7 +87,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const connectionOffline = useRef(false);
   const onlineRevision = useRef(0);
   const closing = useRef(false);
-  const running = useRef<{ client: NcClient; done: Promise<void> } | null>(null);
+  // `done` dice si la vuelta terminó sin detenerse.
+  const running = useRef<{ client: NcClient; done: Promise<boolean> } | null>(null);
   const live = useRef({ db, user, pending: 0 });
   useEffect(() => {
     live.current = { db, user, pending: sync.pending };
@@ -273,10 +274,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const c = client.current;
       if (!d || !u || !c || closing.current) return;
       while (running.current) {
-        if (running.current.client === c) return running.current.done;
         // La vuelta anterior debe terminar de escribir antes de cambiar el dueño de la copia.
-        await running.current.done;
+        const { client: owner, done: finished } = running.current;
+        const complete = await finished;
         if (client.current !== c || closing.current) return;
+        if (owner !== c) continue;
+        // Lo que se guardó cuando esa vuelta ya había subido la cola sale ahora, no en el siguiente minuto.
+        if (!complete || (await queueReport(d, u.id)).pending === 0) return;
+        pull = false;
       }
 
       const sessionVerified = verifiedClient.current === c;
@@ -285,14 +290,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSync((s) => ({ ...s, running: true }));
       const done = (async () => {
         let error: string | null = null;
+        let complete = false;
         try {
           const result = await syncAll({ db: d, api: c, userId: u.id, pull, sessionVerified });
-          if (client.current !== c) return;
+          if (client.current !== c) return false;
+          complete = result.stoppedBy === null;
           const noNetwork = result.stoppedBy === 'offline';
           if (!noNetwork || revision === onlineRevision.current) setConnectionOffline(noNetwork);
           if (result.stoppedBy && result.stoppedBy !== 'offline') error = result.error ?? 'No se terminó de sincronizar.';
         } catch (e) {
-          if (client.current !== c) return;
+          if (client.current !== c) return false;
           if (e instanceof ApiError && e.kind === 'unauthorized' && !closing.current) signOutLocal();
           else error = errorText(e);
         }
@@ -304,6 +311,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
           if (client.current === c) setSync((s) => ({ ...s, running: false, error }));
         }
+        return complete;
       })().finally(() => {
         running.current = null;
       });

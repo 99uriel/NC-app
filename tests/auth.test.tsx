@@ -5,10 +5,11 @@ import { act, create } from 'react-test-renderer';
 import type { ReactTestRenderer } from 'react-test-renderer';
 
 import { ApiError } from '../src/api/errors';
-import type { NcUser } from '../src/api/types';
+import type { NcUser, NewOrderPayload } from '../src/api/types';
 import type { Db } from '../src/db/types';
 import { CACHE_USER_KEY } from '../src/db/local';
 import { readLastUser, saveLastUser, saveServerUrl, writeMeta } from '../src/db/meta';
+import { enqueueOrder, sentOrderId } from '../src/sync/outbox';
 import { createTestDb } from './helpers/testDb';
 
 let mockDb: Db;
@@ -191,6 +192,26 @@ describe('sesión y sincronización', () => {
       expect(await earlier).toBe('copia local');
     });
     expect(state.offline).toBe(false);
+  });
+
+  it('un pedido guardado mientras se descarga sale al terminar, sin esperar el siguiente minuto', async () => {
+    await saveServerUrl(mockDb, 'https://192.168.1.50:8443');
+    mockApi.me.mockResolvedValue({ user: USER, day: '2026-12-09', timezone: 'America/Monterrey' });
+    mockApi.orders.mockResolvedValue({ orders: [], more: false });
+    mockApi.createOrder.mockResolvedValue({ id: 5, folio: 'NC-000005', state: 'pending', due_local: '2026-12-11T12:00',
+      due_at: '2026-12-11T18:00:00+00:00', created_at: '2026-12-09T16:00:00+00:00', name: 'Clienta Ficticia', summary: null, locations: null, client_id: null });
+    let finishDownload!: (config: unknown) => void;
+    mockApi.config.mockImplementationOnce(() => new Promise((resolve) => { finishDownload = resolve; }));
+    await start(); // la primera vuelta ya subió la cola (vacía) y está descargando
+    await enqueueOrder(mockDb, USER.id, { request_key: 'nc-clave-tarde-0001' } as NewOrderPayload, 'Clienta Ficticia', new Date().toISOString());
+    await act(async () => {
+      const uploads = [state.syncNow(false), state.syncNow(false)];
+      finishDownload({ locations: [], catalog: [], workers: [] });
+      await Promise.all(uploads);
+    });
+    expect(mockApi.createOrder).toHaveBeenCalledTimes(1);
+    expect(await sentOrderId(mockDb, 'nc-clave-tarde-0001')).toBe(5);
+    expect(state.sync).toMatchObject({ running: false, pending: 0 });
   });
 
   it('cerrar sesión quita la entrada sin conexión', async () => {
