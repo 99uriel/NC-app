@@ -10,7 +10,7 @@ import type { Db } from '../db/types';
 import { clearCache, saveConfig, saveDetail, saveSummaries } from './cache';
 import { countByStatus, markAttempt, markFailed, markSent, MAX_ATTEMPTS, pendingItems } from './outbox';
 import { listPendingExpenses, sendExpense } from './expenses';
-import { listPending, sendPayment } from './payments';
+import { listPending, refused, sendPayment } from './payments';
 
 export type SyncApi = Pick<NcClient, 'me' | 'config' | 'orders' | 'order' | 'createOrder' | 'addPayment' | 'addExpense'> &
   Partial<Pick<NcClient, 'reportQueue'>>;
@@ -33,7 +33,7 @@ export interface SyncOptions {
   // Primer envío de una sesión que el mismo cliente acaba de validar.
   sessionVerified?: boolean;
   concurrency?: number;
-  // Un detalle descargado hace menos que esto no se vuelve a pedir si el resumen no cambió.
+  // Con una PC que no manda la versión del pedido, un detalle más nuevo que esto no se vuelve a pedir.
   freshMs?: number;
 }
 
@@ -54,10 +54,12 @@ const MAX_PAGES = 20;
 // Entre vueltas completas solo se pide lo que cambió; la completa corrige lo que se haya escapado
 // (por ejemplo, un pedido que dejó de estar asignado a este usuario).
 const FULL_EVERY_MS = 6 * 60 * 60 * 1000;
+// Un detalle con la misma versión solo se vuelve a bajar pasado este tiempo.
+const DETAIL_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const KEEP_CLOSED_MS = 30 * 24 * 60 * 60 * 1000;
 const CLOSED = ['delivered', 'cancelled'];
 
-type CachedRow = Pick<OrderSummary, 'id' | 'state' | 'due_local' | 'locations' | 'summary' | 'name'> & { detail_at: string | null };
+type CachedRow = Pick<OrderSummary, 'id' | 'state' | 'due_local' | 'locations' | 'summary' | 'name'> & { detail_at: string | null; version: number | null };
 
 // La copia local es de un solo usuario: si entra otro, se borra la copia (la cola no).
 export async function claimCache(db: Db, userId: number): Promise<void> {
@@ -88,6 +90,15 @@ async function mapLimit<T>(items: T[], limit: number, work: (item: T) => Promise
 
 const signature = (o: Pick<OrderSummary, 'state' | 'due_local' | 'locations' | 'summary' | 'name'>) =>
   [o.state, o.due_local, o.locations ?? '', o.summary ?? '', o.name].join('\u0001');
+
+// La versión del pedido sube con cada cobro, cambio de estado o de lugar: basta compararla. La
+// firma cubre el nombre de la clienta, que se corrige sin cambiar la versión.
+function needsDetail(row: CachedRow | undefined, listed: OrderSummary, now: Date, freshMs: number): boolean {
+  if (!row?.detail_at || signature(row) !== signature(listed)) return true;
+  const known = listed.version !== undefined && row.version !== null;
+  if (known && row.version !== listed.version) return true;
+  return now.getTime() - Date.parse(row.detail_at) > (known ? DETAIL_MAX_AGE_MS : freshMs);
+}
 
 function isTransient(error: ApiError): boolean {
   return ['network', 'timeout', 'busy', 'rate_limited'].includes(error.kind);
@@ -174,9 +185,9 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       if (error.kind === 'unauthorized') throw error;
-      if (isTransient(error) || error.kind === 'server') {
+      if (!refused(error)) {
         const attempts = await markAttempt(db, item.id, error.message, stamp());
-        if (error.kind === 'server' && attempts >= MAX_ATTEMPTS) {
+        if (!isTransient(error) && attempts >= MAX_ATTEMPTS) {
           await markFailed(db, item.id, 'rejected', error.message, stamp());
           result.rejected += 1;
           continue;
@@ -235,19 +246,21 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
 
     const since = await readMeta(db, SYNC_SINCE_KEY);
     const fullAt = await readMeta(db, FULL_SYNC_KEY);
-    const changes = since && fullAt && now().getTime() - Date.parse(fullAt) < FULL_EVERY_MS
-      ? await listChanges(api, since) : null;
+    const changes = since ? await listChanges(api, since) : null;
     if (changes) {
       // Todo lo que llega cambió en la PC: se guarda y se baja su detalle.
       await saveSummaries(db, changes.orders, stamp());
       await mapLimit(changes.orders.map((o) => o.id), concurrency, (id) => refreshDetail(db, api, id, stamp()));
+    }
+    if (changes && fullAt && now().getTime() - Date.parse(fullAt) < FULL_EVERY_MS) {
       await finishPull(db, stamp(), changes.next, null);
       result.pulled = true;
       return result;
     }
 
+    // Vuelta completa: se listan todos los abiertos y solo se baja el detalle que falta o cambió.
     const listed: OrderSummary[] = [];
-    let next: string | undefined;
+    let next = changes?.next;
     for (const state of ['pending', 'ready']) {
       for (let page = 1; page <= MAX_PAGES; page += 1) {
         const found = await api.orders({ state, page });
@@ -259,7 +272,8 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
 
     // Lo que el celular ya tiene, en una sola consulta.
     const cached = new Map(
-      (await db.all<CachedRow>('SELECT id, state, due_local, locations, summary, name, detail_at FROM cache_orders')).map((r) => [r.id, r]),
+      (await db.all<CachedRow>(`SELECT id, state, due_local, locations, summary, name, detail_at,
+        json_extract(detail, '$.version') AS version FROM cache_orders`)).map((r) => [r.id, r]),
     );
     const wanted = new Set(listed.map((o) => o.id));
     // Pedidos que estaban abiertos y ya no aparecen (entregados o cancelados): se actualizan.
@@ -267,10 +281,7 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
       [...cached.values()].filter((r) => !CLOSED.includes(r.state) && !wanted.has(r.id)).map((r) => r.id),
     );
     for (const o of listed) {
-      const row = cached.get(o.id);
-      if (!row?.detail_at || now().getTime() - Date.parse(row.detail_at) > freshMs || signature(row) !== signature(o)) {
-        toFetch.add(o.id);
-      }
+      if (needsDetail(cached.get(o.id), o, now(), freshMs)) toFetch.add(o.id);
     }
 
     await saveSummaries(db, listed, stamp());

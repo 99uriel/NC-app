@@ -488,6 +488,16 @@ describe('sincronización', () => {
     expect(await outbox.countByStatus(db, USER)).toEqual({ pending: 0, needsReview: 2 });
   });
 
+  it('un 422 es un rechazo de la PC: se marca para revisar y no detiene pedidos ni cobros', async () => {
+    const db = await createTestDb();
+    const { api } = fakeApi();
+    api.createOrder
+      .mockRejectedValueOnce(new ApiError('server', 422, 'La entrega queda fuera del horario del taller.'))
+      .mockResolvedValueOnce(detail(81));
+    for (const n of [1, 2]) await outbox.enqueueOrder(db, USER, payload(`nc-clave-sync-00004${n}`), `p${n}`, NOW.toISOString());
+    expect(await run(db, api)).toMatchObject({ sent: 1, rejected: 1, stoppedBy: null });
+  });
+
   it('un error del servidor se reintenta y a los 5 intentos se marca para revisar', async () => {
     const db = await createTestDb();
     const { api } = fakeApi();
@@ -528,6 +538,40 @@ describe('sincronización', () => {
     await run(db, api);
     expect(api.order).toHaveBeenCalledWith(10);
     expect((await cache.listOrders(db, { state: 'delivered' }, CTX)).orders.map((o) => o.id)).toEqual([10]);
+  });
+
+  it('un cobro hecho en la PC se baja aunque el resumen sea igual y el detalle sea reciente', async () => {
+    const db = await createTestDb();
+    const { api, server } = fakeApi();
+    server.set(11, detail(11));
+    await run(db, api);
+    server.set(11, detail(11, { version: 2, paid_minor: 45000, balance_minor: 0 }));
+    await run(db, api);
+    expect(await cache.orderFromCache(db, 11, CTX)).toMatchObject({ version: 2, balance_minor: 0 });
+  });
+
+  it('si la descarga se corta después de guardar los resúmenes, la siguiente vuelta baja el detalle que faltó', async () => {
+    const db = await createTestDb();
+    const { api, server } = fakeApi();
+    server.set(12, detail(12));
+    await run(db, api);
+    server.set(12, detail(12, { version: 2, state: 'ready', balance_minor: 0 }));
+    api.order.mockRejectedValueOnce(new ApiError('network', null, 'sin red'));
+    expect(await run(db, api)).toMatchObject({ pulled: false, stoppedBy: 'offline' });
+    expect(await run(db, api)).toMatchObject({ pulled: true });
+    expect(await cache.orderFromCache(db, 12, CTX)).toMatchObject({ version: 2, state: 'ready', balance_minor: 0 });
+  });
+
+  it('la vuelta completa no vuelve a bajar los detalles que no cambiaron', async () => {
+    const db = await createTestDb();
+    const { api, server } = fakeApi();
+    for (let id = 1; id <= 200; id += 1) server.set(id, detail(id));
+    await run(db, api);
+    expect(api.order).toHaveBeenCalledTimes(200);
+    api.order.mockClear();
+    server.set(7, detail(7, { version: 2 }));
+    await syncAll({ db, api, userId: USER, now: () => new Date(NOW.getTime() + 7 * 3600 * 1000) });
+    expect(api.order.mock.calls).toEqual([[7]]);
   });
 
   it('un pedido que la PC ya no entrega se quita de la copia sin dar error', async () => {
@@ -618,7 +662,8 @@ describe('sincronización', () => {
     api.orders.mockClear();
     at = new Date(NOW.getTime() + 7 * 3600 * 1000); // pasadas 6 horas vuelve a ser completa
     await go();
-    expect(api.orders.mock.calls.map(([q]) => q.state)).toEqual(['pending', 'ready']);
+    // Primero lo que cambió y después la revisión completa.
+    expect(api.orders.mock.calls.map(([q]) => q.since ?? q.state)).toEqual(['4', 'pending', 'ready']);
   });
 
   it('si la PC no entiende «since» o lo rechaza, hace la vuelta completa', async () => {

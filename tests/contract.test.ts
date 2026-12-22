@@ -250,6 +250,7 @@ maybe('contrato con el servidor real', () => {
       expect((await client.moveGarments(created.id, spot.id, created.version).catch((e) => e)).kind).toBe('conflict'); // versión vieja
 
       const owing = (await client.balances()).clients.flatMap((c) => c.orders).find((o) => o.id === created.id);
+      expect((await client.orders({ state: 'pending', q: `Clienta Ubicar ${RUN}` })).orders[0].version).toBe(moved.version); // decide si se baja el detalle
       expect(owing).toEqual({ id: created.id, folio: created.folio, balance_minor: 10000 });
 
       // Ticket con QR: pedirlo otra vez sin cambios devuelve el mismo código.
