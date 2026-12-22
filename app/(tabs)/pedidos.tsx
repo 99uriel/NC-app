@@ -5,7 +5,7 @@ import MapPinOff from 'lucide-react-native/icons/map-pin-off';
 import PackageCheck from 'lucide-react-native/icons/package-check';
 import Scissors from 'lucide-react-native/icons/scissors';
 import Search from 'lucide-react-native/icons/search';
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { FlatList, LayoutAnimation, Pressable, RefreshControl, TextInput, View } from 'react-native';
 
 import { useAuth } from '../../src/auth/AuthProvider';
@@ -94,7 +94,8 @@ export default function PedidosScreen() {
   );
 }
 
-function OrdersList({ filter, query, mark }: { filter: string; query: string; mark: string }) {
+// memo: al escribir en el buscador la lista no se vuelve a dibujar en cada letra.
+const OrdersList = memo(function OrdersList({ filter, query, mark }: { filter: string; query: string; mark: string }) {
   const { read, offline, syncNow } = useAuth();
   // Una entrada desde Inicio reinicia la página sin descartar una primera página ya cargada.
   const [pagination, setPagination] = useState({ mark, page: 1 });
@@ -142,10 +143,10 @@ function OrdersList({ filter, query, mark }: { filter: string; query: string; ma
       }
     />
   );
-}
+});
 
 // Pendientes de cobro: la PC da los saldos por pedido; sin conexión, la copia local.
-function UnpaidList({ query }: { query: string }) {
+const UnpaidList = memo(function UnpaidList({ query }: { query: string }) {
   const { read, offline, syncNow } = useAuth();
   const router = useRouter();
   const { data, error, loading, refreshing, reload, retry } = useLoad(
@@ -184,4 +185,4 @@ function UnpaidList({ query }: { query: string }) {
       ListEmptyComponent={<Empty text="Sin saldos por cobrar" />}
     />
   );
-}
+});

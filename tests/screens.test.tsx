@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { Text, TextInput } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 
@@ -26,6 +26,13 @@ jest.mock('expo-router', () => {
 jest.mock('react-native-safe-area-context', () => {
   const { View } = jest.requireActual('react-native');
   return { SafeAreaView: View, SafeAreaProvider: View };
+});
+
+// Cuenta cuántas tarjetas se dibujan.
+const mockCard = jest.fn();
+jest.mock('../src/components/OrderCard', () => {
+  const { OrderCard } = jest.requireActual('../src/components/OrderCard');
+  return { OrderCard: (props: object) => { mockCard(); return OrderCard(props); } };
 });
 
 // Pantallas (se importan después de los mocks).
@@ -169,6 +176,16 @@ describe('pantallas de la Fase 1', () => {
     expect(text).toContain('Siguiente');
     expect(orders).toHaveBeenCalledWith({ q: '', state: 'today', page: 1 });
     expect(text).toContain('Entregas de hoy  ✕');
+  });
+
+  it('escribir en el buscador no vuelve a dibujar las tarjetas en cada letra', async () => {
+    setup({ orders: async () => ({ orders: Array.from({ length: 10 }, (_, i) => order({ id: i + 1 })), more: false }) });
+    const tree = await render(<PedidosScreen />);
+    expect(mockCard).toHaveBeenCalled();
+    mockCard.mockClear();
+    const input = tree.root.findByType(TextInput);
+    for (const text of ['c', 'cl', 'cli', 'clie', 'clien']) await act(async () => input.props.onChangeText(text));
+    expect(mockCard).toHaveBeenCalledTimes(0);
   });
 
   it('Pedidos sin resultados dice "Sin coincidencias"', async () => {
