@@ -160,7 +160,8 @@ export type LocationKind = 'pending' | 'ready' | 'other';
 
 export interface ConfigData {
   locations: { id: number; code: string; label: string; kind: LocationKind; active: number | boolean }[];
-  catalog: { id: number; name: string; active: number | boolean }[];
+  // unit_minor: precio de la PC; null o ausente si el servicio no tiene tarifa.
+  catalog: { id: number; name: string; active: number | boolean; unit_minor?: number | null }[];
   workers: { id: number; name: string; role: Role }[];
 }
 
@@ -178,7 +179,8 @@ export type PaymentMethod = 'cash' | 'transfer';
 export interface NewOrderPayload {
   client: { id: number | null; name: string; phone: string; confirm_new: boolean; measurements?: string };
   // notes: detalle del servicio que puede aparecer en el ticket de la PC, hasta 500 letras.
-  items: { description: string; quantity: number; unit_minor: number; catalog_id: number | null; notes?: string }[];
+  // price_reason: obligatorio en la PC si el precio no es el del catálogo.
+  items: { description: string; quantity: number; unit_minor: number; catalog_id: number | null; notes?: string; price_reason?: string }[];
   garments: string[];
   due_local: string;
   notes: string;

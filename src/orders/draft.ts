@@ -21,6 +21,7 @@ export interface DraftLine {
   quantity: string;
   price: string; // pesos, como se escribe: "450" o "450.50"
   notes: string; // detalle que puede aparecer en el ticket de la PC
+  reason?: string; // motivo si el precio no es el del catálogo
 }
 
 export interface OrderDraft {
@@ -65,6 +66,16 @@ function parsedLines(draft: OrderDraft) {
     const quantity = /^\d+$/.test(line.quantity.trim()) ? Number(line.quantity) : NaN;
     return { description: line.description.trim(), quantity, unit, notes: line.notes.trim() };
   });
+}
+
+const activeService = (description: string, catalog: ConfigData['catalog']) =>
+  catalog.find((entry) => entry.active && entry.name === description.trim());
+
+// Precio del catálogo si el renglón lleva otro: la PC pide el motivo y sin él rechaza el pedido.
+export function changedPrice(line: DraftLine, catalog: ConfigData['catalog']): number | null {
+  const standard = activeService(line.description, catalog)?.unit_minor ?? null;
+  const unit = cents(line.price);
+  return standard === null || unit === null || unit === standard ? null : standard;
 }
 
 export function draftTotal(draft: OrderDraft): number {
@@ -132,7 +143,7 @@ export function buildPayload(draft: OrderDraft, ctx: BuildContext): NewOrderPayl
 
   const services = (message: string) => new DraftError(message, 'services');
   if (draft.lines.length < 1 || draft.lines.length > 50) throw services('Agrega entre 1 y 50 servicios.');
-  const items = parsedLines(draft).map((line) => {
+  const items = parsedLines(draft).map((line, index) => {
     if (!line.description || line.description.length > 160) {
       throw services('Escribe la descripción de cada servicio (hasta 160 letras).');
     }
@@ -141,8 +152,16 @@ export function buildPayload(draft: OrderDraft, ctx: BuildContext): NewOrderPayl
     }
     if (line.unit === null) throw services('Revisa el precio de los servicios: usa pesos con hasta dos decimales.');
     if (line.notes.length > 500) throw services('El detalle de cada servicio admite hasta 500 letras.');
-    const catalog = ctx.catalog.find((entry) => entry.name === line.description);
-    return { description: line.description, quantity: line.quantity, unit_minor: line.unit, catalog_id: catalog?.id ?? null, notes: line.notes };
+    const standard = changedPrice(draft.lines[index], ctx.catalog);
+    const reason = draft.lines[index].reason?.trim() ?? '';
+    if (standard !== null && (!reason || reason.length > 300)) {
+      throw services(`El precio de ${line.description} en la PC es ${money(standard)}. Escribe el motivo del cambio.`);
+    }
+    return {
+      description: line.description, quantity: line.quantity, unit_minor: line.unit,
+      catalog_id: activeService(line.description, ctx.catalog)?.id ?? null, notes: line.notes,
+      ...(standard === null ? {} : { price_reason: reason }),
+    };
   });
   const total = items.reduce((sum, item) => sum + item.quantity * item.unit_minor, 0);
   if (items.reduce((sum, item) => sum + item.quantity, 0) > 200) {

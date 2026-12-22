@@ -10,11 +10,12 @@ import { Text } from '../src/components/Text';
 
 import { errorText, useAuth } from '../src/auth/AuthProvider';
 import { Card, Chip, Screen, ScreenHeader } from '../src/components/ui';
-import { addDays, dayInZone, longDay, money } from '../src/format';
+import { addDays, dayInZone, longDay, money, pesos } from '../src/format';
 import { useDebounced, useLoad } from '../src/hooks/useLoad';
 import {
   buildPayload,
   canRegisterSale,
+  changedPrice,
   DraftError,
   draftTotal,
   emptyDraft,
@@ -340,7 +341,10 @@ export default function NuevoPedidoScreen() {
                 {suggestions(line.description).map((entry) => (
                   <Pressable
                     key={entry.id}
-                    onPress={() => setLine(index, { description: entry.name })}
+                    onPress={() => setLine(index, {
+                      description: entry.name,
+                      price: line.price || (entry.unit_minor == null ? '' : pesos(entry.unit_minor)),
+                    })}
                     className="mt-1 rounded-lg bg-crema px-3 py-2 active:opacity-70">
                     <Text className="text-sm text-cafe">{entry.name}</Text>
                   </Pressable>
@@ -366,6 +370,17 @@ export default function NuevoPedidoScreen() {
                     />
                   </View>
                 </View>
+                {changedPrice(line, config?.catalog ?? []) !== null ? (
+                  <View className="mt-2">
+                    <Input
+                      accessibilityLabel={`Motivo del precio ${index + 1}`}
+                      value={line.reason ?? ''}
+                      onChangeText={(reason) => setLine(index, { reason })}
+                      placeholder="Motivo del cambio de precio"
+                      maxLength={300}
+                    />
+                  </View>
+                ) : null}
                 <View className="mt-2">
                   <Input
                     accessibilityLabel={`Detalle del servicio ${index + 1}`}

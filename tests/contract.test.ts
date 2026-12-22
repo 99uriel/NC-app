@@ -7,6 +7,8 @@
 import { createClient } from '../src/api/client';
 import type { NcClient } from '../src/api/client';
 import { ApiError } from '../src/api/errors';
+import { pesos } from '../src/format';
+import { buildPayload, emptyDraft } from '../src/orders/draft';
 
 const URL_BASE = process.env.NC_CONTRACT_URL;
 // Cada corrida usa sus propios nombres, celulares y claves: así se puede repetir sin reiniciar
@@ -155,6 +157,23 @@ maybe('contrato con el servidor real', () => {
       expect(again.id).toBe(first.id);
       const named = await client.orders({ q: `Clienta Contrato ${RUN}` });
       expect(named.orders).toHaveLength(1);
+    });
+
+    it('precio distinto al del catálogo: la PC pide el motivo y con él lo acepta', async () => {
+      const { day, timezone } = await client.home();
+      const service = (await client.config()).catalog.find((c) => c.active && c.unit_minor != null)!;
+      expect(service.unit_minor).toBeGreaterThan(100);
+      const draft = {
+        ...emptyDraft(day), clientName: `Clienta Precio ${RUN}`, clientPhone: `8193${PHONE}`, kind: 'pending' as const,
+        dueDay: nextWorkday(day).slice(0, 10), dueTime: '12:00',
+        lines: [{ description: service.name, quantity: '1', price: pesos(service.unit_minor! - 100), notes: '', reason: 'Clienta frecuente' }],
+      };
+      const context = { catalog: [service], now: new Date(), timezone, requestKey: key('pedido-0010') };
+      const { price_reason: reason, ...bare } = buildPayload(draft, context).items[0];
+      expect(reason).toBe('Clienta frecuente');
+      const refusal = await client.createOrder({ ...buildPayload(draft, context), items: [bare] }).catch((e) => e);
+      expect(refusal).toMatchObject({ kind: 'invalid', message: expect.stringContaining('motivo del precio') });
+      expect((await client.createOrder(buildPayload(draft, context))).total_minor).toBe(service.unit_minor! - 100);
     });
 
     it('la misma clave con otro contenido da conflict', async () => {

@@ -172,6 +172,33 @@ describe('Nuevo pedido', () => {
     expect(texts(tree)).toContain('10/10');
   });
 
+  it('llena el precio del catálogo y, si se cambia, pide el motivo que exige la PC', async () => {
+    setup({}, SALE, { config: async () => ({ ...CONFIG, catalog: [{ id: 3, name: 'Bastilla', active: 1, unit_minor: 25050 }] }) });
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree); // escribe 300 en el precio
+    await press(tree, '50 %');
+    await press(tree, 'Guardar pedido');
+    expect(texts(tree)).toContain('El precio de Bastilla en la PC es $250.50. Escribe el motivo del cambio.');
+    expect(await listOutbox(db, 1)).toHaveLength(0);
+    await type(tree, 'Motivo del precio 1', 'Tela gruesa');
+    await press(tree, 'Guardar pedido');
+    const [item] = await listOutbox(db, 1);
+    expect((JSON.parse(item.payload) as NewOrderPayload).items[0]).toMatchObject({ unit_minor: 30000, price_reason: 'Tela gruesa' });
+  });
+
+  it('al elegir un servicio con tarifa pone su precio, sin tocar uno ya escrito', async () => {
+    setup({}, SALE, { config: async () => ({ ...CONFIG, catalog: [{ id: 3, name: 'Bastilla', active: 1, unit_minor: 25050 }] }) });
+    const tree = await render(<NuevoPedidoScreen />);
+    await type(tree, 'Servicio 1', 'basti');
+    await press(tree, 'Bastilla');
+    expect(fieldValue(tree, 'Precio 1')).toBe('250.50');
+    expect(fieldValue(tree, 'Motivo del precio 1')).toBeUndefined();
+    await type(tree, 'Precio 1', '260');
+    await type(tree, 'Servicio 1', 'basti');
+    await press(tree, 'Bastilla');
+    expect(fieldValue(tree, 'Precio 1')).toBe('260');
+  });
+
   it('la ayuda 50 % llena el anticipo con la mitad del total', async () => {
     setup();
     const tree = await render(<NuevoPedidoScreen />);
