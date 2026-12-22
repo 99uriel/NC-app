@@ -39,7 +39,9 @@ export async function sendExpense(db: Db, api: Pick<NcClient, 'addExpense'>, ite
   } catch (error) {
     if (!(error instanceof ApiError) || error.kind === 'unauthorized') throw error;
     if (!refused(error)) return { status: 'pending', error };
-    await savePendingExpense(db, { ...item, error: error.message });
+    // Solo si sigue en la cola: otra vuelta pudo confirmarlo mientras tanto.
+    await db.run('UPDATE local_meta SET value = ? WHERE key = ?',
+      [JSON.stringify({ ...item, error: error.message }), keyOf(item.payload.request_key)]);
     return { status: 'failed', error };
   }
 }

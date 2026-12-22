@@ -176,3 +176,20 @@ it('si se cae la conexión después de que la PC lo guardó, no deja enviarlo ot
   expect(texts(tree)).toContain('Falta que administración lo valide');
   expect(texts(tree)).not.toContain('Enviar corte');
 });
+
+it('dos toques en Autorizar mandan una sola autorización', async () => {
+  pc.submit({ day: '2026-12-10', counted_minor: 80000, expenses: [], notes: '' });
+  const approve = jest.spyOn(pc, 'approve');
+  login('admin');
+  const tree = await render();
+  let node: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Autorizar corte')!;
+  while (node && typeof node.props.onPress !== 'function') node = node.parent;
+  const { onPress } = node!.props;
+  await act(async () => {
+    onPress();
+    onPress();
+  });
+  await act(async () => {});
+  expect(approve).toHaveBeenCalledTimes(1);
+  expect(texts(tree)).toContain('Corte autorizado.');
+});

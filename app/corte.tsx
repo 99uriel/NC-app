@@ -1,5 +1,5 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { Text } from '../src/components/Text';
 
@@ -35,6 +35,7 @@ export default function CorteScreen() {
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const posting = useRef(false); // dos toques seguidos mandan una sola vez: cada corte gasta un intento
   const { data, error, loading } = useLoad(() => request((c) => c.cash(date)), `${date}:${round}`);
 
   if (!can('cash.close') && !admin) {
@@ -63,6 +64,8 @@ export default function CorteScreen() {
     });
 
   async function post(call: () => Promise<CashState>, done: (s: CashState) => string) {
+    if (posting.current) return;
+    posting.current = true;
     setBusy(true);
     setMessage(null);
     try {
@@ -73,6 +76,7 @@ export default function CorteScreen() {
       setMessage(e instanceof DraftError ? e.message : errorText(e));
       setRound((r) => r + 1); // sin request_key: releer el día por si la PC sí lo guardó
     } finally {
+      posting.current = false;
       setBusy(false);
     }
   }

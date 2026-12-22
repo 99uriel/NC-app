@@ -7,7 +7,7 @@ import type { ExpensePayload } from '../src/api/types';
 import { buildExpense } from '../src/orders/expense';
 import { syncAll } from '../src/sync/engine';
 import type { SyncApi } from '../src/sync/engine';
-import { listPendingExpenses, savePendingExpense, sendExpense } from '../src/sync/expenses';
+import { clearPendingExpense, listPendingExpenses, savePendingExpense, sendExpense } from '../src/sync/expenses';
 import { createTestDb } from './helpers/testDb';
 
 const TODAY = '2026-12-10';
@@ -84,6 +84,17 @@ describe('gasto sin duplicados', () => {
     const sync = await syncAll({ db, api, userId: 1, pull: false });
     expect(sync.expenses).toBe(1);
     expect(pc.rows).toHaveLength(1);
+    expect(await listPendingExpenses(db, 1)).toEqual([]);
+  });
+
+  it('un rechazo que llega tarde no revive un gasto que ya se envió o se descartó', async () => {
+    const db = await createTestDb();
+    await savePendingExpense(db, item);
+    const late = { addExpense: async () => {
+      await clearPendingExpense(db, KEY); // otra vuelta ya lo confirmó
+      throw new ApiError('forbidden', 403, 'Sin permiso.');
+    } };
+    await sendExpense(db, late, item);
     expect(await listPendingExpenses(db, 1)).toEqual([]);
   });
 
