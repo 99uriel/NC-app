@@ -41,7 +41,7 @@ jest.mock('react-native-safe-area-context', () => {
 /* eslint-disable import/first */
 import NuevoPedidoScreen from '../app/nuevo-pedido';
 import PendientesScreen from '../app/pendientes';
-import PerfilScreen from '../app/(tabs)/perfil';
+import CuentaScreen from '../app/cuenta';
 import { SyncStatus } from '../src/components/SyncStatus';
 /* eslint-enable import/first */
 
@@ -531,11 +531,35 @@ describe('Pendientes por enviar', () => {
 });
 
 describe('Cerrar sesión', () => {
+  it('Tu cuenta dice cómo va la sincronización, lleva a Pendientes y se cierra al tocar fuera', async () => {
+    setup({ serverUrl: 'http://100.64.0.1:8000' });
+    let tree = await render(<CuentaScreen />);
+    let text = texts(tree);
+    expect(text).toContain('Usuario Demo');
+    expect(text).toContain('Todo al día');
+    expect(text).toContain('Última sincronización: nunca · nada por enviar');
+    expect(text).toContain('En línea');
+    expect(text).toContain('http://100.64.0.1:8000');
+    await press(tree, 'Ver pendientes por enviar');
+    expect(mockRouter.push).toHaveBeenCalledWith('/pendientes');
+    const backdrop = tree.root.findAll((n) => n.props.accessibilityLabel === 'Cerrar' && typeof n.props.onPress === 'function')[0];
+    act(() => backdrop.props.onPress());
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+
+    setup({ sync: { running: false, pending: 2, needsReview: 1, lastSync: null, error: null, version: 0 } });
+    expect(texts(await render(<CuentaScreen />))).toContain('2 por enviar · 1 por revisar');
+    setup({ offline: true, sync: { running: false, pending: 2, needsReview: 0, lastSync: null, error: null, version: 0 } });
+    tree = await render(<CuentaScreen />);
+    text = texts(tree);
+    expect(text).toContain('Sin conexión | Última sincronización: nunca · 2 por enviar');
+    expect(text).not.toContain('En línea');
+  });
+
   it('sin nada por subir, cierra; con capturas pendientes, avisa y espera la confirmación', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const logout = jest.fn(async () => {});
     setup({ logout });
-    const tree = await render(<PerfilScreen />);
+    const tree = await render(<CuentaScreen />);
     await press(tree, 'Cerrar sesión');
     expect(logout).toHaveBeenCalledTimes(1);
 
@@ -550,7 +574,7 @@ describe('Cerrar sesión', () => {
 
 describe('Indicador de sincronización', () => {
   it('muestra sin conexión, lo pendiente y la última sincronización', async () => {
-    const state = setup({
+    setup({
       offline: true,
       sync: { running: false, pending: 2, needsReview: 1, lastSync: null, error: null, version: 0 },
     });
@@ -559,8 +583,16 @@ describe('Indicador de sincronización', () => {
     expect(text).toContain('Sin conexión · 2 por enviar · 1 por revisar');
     expect(text).toContain('Revisa que Tailscale esté encendido en el celular.');
     expect(text).toContain('Última sincronización: nunca');
-    await press(tree, 'Sincronizar ahora');
-    expect(state.syncNow).toHaveBeenCalled();
+    expect(text).not.toContain('Sincronizar ahora'); // sin botón: se jala la lista de Pendientes
+  });
+
+  it('en Pendientes, jalar hacia abajo sube lo capturado y baja lo nuevo', async () => {
+    await queue('Clienta Uno', 'nc-prueba-jalar-0001');
+    const state = setup();
+    const tree = await render(<PendientesScreen />);
+    const list = tree.root.findAll((n) => n.props.refreshControl !== undefined)[0];
+    act(() => list.props.refreshControl.props.onRefresh());
+    expect(state.syncNow).toHaveBeenCalledWith();
   });
 
   it('mientras sincroniza lo dice', async () => {

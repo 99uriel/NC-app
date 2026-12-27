@@ -15,7 +15,8 @@ function Routes() {
         <Stack.Protected guard={status === 'signedIn'}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="pedido/[id]" />
-          <Stack.Screen name="listos" />
+          {/* Hoja que sube desde abajo; la sección de atrás se sigue viendo, oscurecida. */}
+          <Stack.Screen name="cuenta" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom' }} />
           <Stack.Screen name="nuevo-pedido" />
           <Stack.Screen name="pendientes" />
           <Stack.Screen name="cobro/[id]" />

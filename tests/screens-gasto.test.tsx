@@ -41,13 +41,14 @@ let db: Db;
 let online = true;
 const sent: ExpensePayload[] = [];
 
-function setup(permissions = ['expenses.manage']) {
+function setup(permissions = ['expenses.manage'], extra: object = {}) {
   const api = {
     addExpense: async (p: ExpensePayload) => {
       if (!online) throw new ApiError('network', null, 'sin red');
       sent.push(p);
       return { id: sent.length };
     },
+    ...extra,
   };
   const state = {
     user: { id: 1 },
@@ -56,6 +57,7 @@ function setup(permissions = ['expenses.manage']) {
     timezone: 'America/Monterrey',
     can: (p: string) => permissions.includes(p),
     request: (call: (c: unknown) => Promise<unknown>) => call(api),
+    read: (call: (c: unknown) => Promise<unknown>) => call(api),
     refreshQueue: jest.fn(async () => {}),
     sync: { running: false, pending: 0, needsReview: 0, lastSync: null, error: null, version: 0 },
   };
@@ -181,9 +183,30 @@ describe('Ventas', () => {
   it('ofrece Registrar gasto solo con permiso', async () => {
     setup();
     const tree = await render(<VentasScreen />);
+    expect(texts(tree)).not.toContain('POR COBRAR'); // sin permiso de ventas no pide saldos
+    expect(texts(tree)).not.toContain('Corte de caja');
     await press(tree, 'Registrar gasto');
     expect(mockPush).toHaveBeenCalledWith('/gasto');
     setup([]);
     expect(texts(await render(<VentasScreen />))).toContain('no tiene opciones de ventas');
+  });
+
+  it('Por cobrar suma los saldos y abre el pedido', async () => {
+    const balances = async () => ({
+      balance_minor: 72000,
+      clients: [
+        { id: 1, name: 'Clienta Saldo', balance_minor: 50000, orders: [{ id: 30, folio: 'NC-000030', balance_minor: 50000 }] },
+        { id: 2, name: 'Otra Clienta', balance_minor: 22000, orders: [{ id: 31, folio: 'NC-000031', balance_minor: 22000 }] },
+      ],
+    });
+    setup(['sales.read'], { balances });
+    const tree = await render(<VentasScreen />);
+    const text = texts(tree);
+    for (const part of ['POR COBRAR', '$720.00', '2 clientas', 'NC-000030', '$500.00', 'Otra Clienta', '$220.00']) expect(text).toContain(part);
+    expect(text).not.toContain('no tiene opciones de ventas');
+    await press(tree, 'Clienta Saldo');
+    expect(mockPush).toHaveBeenCalledWith('/pedido/30');
+    setup(['sales.read'], { balances: async () => ({ balance_minor: 0, clients: [] }) });
+    expect(texts(await render(<VentasScreen />))).toContain('Sin saldos por cobrar');
   });
 });
