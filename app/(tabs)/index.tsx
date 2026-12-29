@@ -3,8 +3,8 @@ import { setStatusBarStyle } from 'expo-status-bar';
 import type { LucideIcon } from 'lucide-react-native';
 import CalendarDays from 'lucide-react-native/icons/calendar-days';
 import PackageCheck from 'lucide-react-native/icons/package-check';
-import Plus from 'lucide-react-native/icons/plus';
 import Scissors from 'lucide-react-native/icons/scissors';
+import UserRound from 'lucide-react-native/icons/user-round';
 import { useCallback } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,7 +18,6 @@ import { Card, ErrorBox, lift, Rise } from '../../src/components/ui';
 import { longDay } from '../../src/format';
 import { homeFromCache } from '../../src/sync/cache';
 import { useLoad } from '../../src/hooks/useLoad';
-import { canRegisterSale } from '../../src/orders/draft';
 import { nextNavigationToken } from '../../src/orders/filters';
 import { colors } from '../../src/theme/colors';
 
@@ -76,18 +75,6 @@ export default function InicioScreen() {
   const goOrders = (state: string) =>
     router.navigate({ pathname: '/pedidos', params: { state, t: nextNavigationToken() } });
 
-  const newOrder = canRegisterSale(can) ? (
-    <Pressable
-      onPress={() => router.push('/nuevo-pedido')}
-      className="mx-5 mt-4 h-[58px] flex-row items-center rounded-full bg-dorado px-2 active:opacity-80"
-      style={{ boxShadow: '0px 12px 24px -14px rgba(125, 100, 64, 0.9)' }}>
-      <View className="h-[42px] w-[42px] items-center justify-center rounded-full bg-cafe">
-        <Plus color={colors.marfil} size={20} strokeWidth={2} />
-      </View>
-      <Text className="ml-3 text-base font-semibold text-cafe">Nuevo pedido</Text>
-    </Pressable>
-  ) : null;
-
   const agenda = can('agenda.read') ? (
     <Pressable onPress={() => router.navigate('/agenda')} className="mx-5 mt-3 flex-row items-center rounded-[26px] bg-papel p-4 active:opacity-80" style={lift}>
       <View className="h-9 w-9 items-center justify-center rounded-full bg-crema">
@@ -108,9 +95,18 @@ export default function InicioScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}>
         <SafeAreaView edges={['top']} className="bg-cafe px-6 pb-4 pt-5">
           <Thread />
-          <Text className="text-[11px] font-semibold uppercase tracking-[3px] text-dorado">Nancy Couture</Text>
+          <View className="flex-row items-center justify-between">
+            <Text className="text-[11px] font-semibold uppercase tracking-[3px] text-dorado">Nancy Couture</Text>
+            <Pressable
+              onPress={() => router.navigate('/perfil')}
+              accessibilityRole="button"
+              accessibilityLabel="Perfil"
+              className="h-11 w-11 items-center justify-center rounded-full border border-dorado/60 active:opacity-70">
+              <UserRound color={colors.marfil} size={20} strokeWidth={1.75} />
+            </Pressable>
+          </View>
           <Rise>
-            <Text className="mt-3 font-serif text-[38px] leading-[42px] text-marfil">Hola, {user?.name ?? ''}</Text>
+            <Text className="mt-1 font-serif text-[38px] leading-[42px] text-marfil">Hola, {user?.name ?? ''}</Text>
             <Text className="text-sm text-marfil/75">{today ? longDay(today) : ' '}</Text>
           </Rise>
           {canOrders ? (
@@ -138,7 +134,6 @@ export default function InicioScreen() {
               </Pressable>
             </View>
 
-            {newOrder}
             <TicketsNotice />
             {error ? <ErrorBox message={error} /> : null}
 
@@ -151,7 +146,6 @@ export default function InicioScreen() {
           </>
         ) : (
           <>
-            {newOrder}
             {error ? <ErrorBox message={error} /> : null}
             <View className="mx-5 mt-4">
               <Card>

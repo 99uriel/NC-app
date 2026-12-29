@@ -87,7 +87,7 @@ export function TicketSheet({ ticket, timezone, stillValid, onShared }: SheetPro
         <Text className="text-sm text-cafe">Cliente: {ticket.name}</Text>
         {ticket.phone ? <Text className="text-sm text-cafe">Celular: {ticket.phone}</Text> : null}
         <Text className="text-sm text-cafe">
-          Recepción: {receivedDay(ticket.received_at, timezone)} · {ticket.garments} prendas
+          Recepción: {receivedDay(ticket.received_at, timezone)} · {ticket.garments} {ticket.garments === 1 ? 'prenda' : 'prendas'}
         </Text>
         <Divider />
         {ticket.items.map((item, index) => (

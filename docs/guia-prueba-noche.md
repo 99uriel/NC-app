@@ -145,7 +145,7 @@ La primera vez tarda (baja herramientas). Al terminar, la app se abre sola en el
 
 ### Cobro (lo principal)
 
-1. **Nuevo pedido** con una clienta inventada ("Clienta Prueba", teléfono `5500000000`),
+1. Botón **+** del centro (Nuevo pedido) con una clienta inventada ("Clienta Prueba", teléfono `5500000000`),
    total **$600**, pago **"Paga al entregar"**.
 2. Abre el folio → **Registrar cobro** → importe `300`, **Transferencia** → guardar.
 3. En el celular: pagado **$300**, saldo **$300**, **un solo** cobro en la lista.

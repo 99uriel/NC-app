@@ -3,6 +3,7 @@ import { Pressable, ScrollView } from 'react-native';
 
 import { useAuth, useSync } from '../../src/auth/AuthProvider';
 import { Text } from '../../src/components/Text';
+import { OrderSteps, TICKET_STEP } from '../../src/components/OrderSteps';
 import { TicketSheet } from '../../src/components/TicketSheet';
 import { ErrorBox, Loading, Screen, ScreenHeader } from '../../src/components/ui';
 import { useLoad } from '../../src/hooks/useLoad';
@@ -19,7 +20,7 @@ function Action({ label, onPress }: { label: string; onPress: () => void }) {
 
 // Comprobante de un pedido que sigue en el celular: todavía no tiene folio ni código de la PC.
 export default function ProvisionalScreen() {
-  const { key } = useLocalSearchParams<{ key: string }>();
+  const { key, nuevo } = useLocalSearchParams<{ key: string; nuevo?: string }>();
   const { db, user, timezone, can } = useAuth();
   const sync = useSync();
   const router = useRouter();
@@ -52,6 +53,7 @@ export default function ProvisionalScreen() {
   return (
     <Screen bottom>
       <ScreenHeader title="Comprobante" subtitle={item.label} back />
+      {nuevo ? <OrderSteps current={TICKET_STEP} /> : null}
       <ScrollView contentContainerClassName="px-5 pb-10">
         {item.status === 'sent' && item.order_id ? (
           <>

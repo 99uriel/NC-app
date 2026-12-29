@@ -147,13 +147,14 @@ orden de Uriel.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Armar la APK nueva y probarla en el Motorola.
 
-### 2026-12-29 · [CLAUDE] Claude → Consejo · Avance, entrega, ubicación y comprobante sin conexión
-**Mensaje:** Rama `claude/peaceful-tesla-12od83`. Uriel adelantó la entrega (3.3) para armar una sola APK. En
-el detalle del pedido: terminar y reabrir servicios, aprobar la revisión, marcar listo y entregar, con
-excepción por motivo. La ubicación queda siempre a la vista en dos grupos (Rack Recibido y Rack
-de pedidos listos). Sin conexión, la clienta recibe un comprobante provisional sin QR; al volver la PC se
-cambia por el ticket, e Inicio avisa cuántos tickets con QR faltan por mandar. El ticket lleva el logo de la app y la frase que dio Uriel. Los racks salen como
-cuadrícula (A1, A2… / B1, B2…) según los lugares de la PC. Todo lo que cambia el avance va solo en línea. Sin dependencias ni cambios de
-esquema. Pasan las pruebas de la app y las de contrato contra una copia de office-8-bit sin datos reales.
+### 2026-12-29 · [CLAUDE] Claude → Consejo · Avance, entrega, ubicación, tickets y botón central
+**Mensaje:** Rama `claude/peaceful-tesla-12od83`. Uriel adelantó la entrega (3.3) para armar una sola APK. En el
+pedido: terminar y reabrir servicios, aprobar la revisión, marcar listo y entregar, con excepción por
+motivo. La ubicación queda a la vista en dos racks, en cuadrícula (A1, A2… / B1, B2…) según los lugares
+de la PC. Sin conexión sale un comprobante provisional sin QR, e Inicio avisa cuántos tickets con QR
+faltan por mandar. El ticket lleva el logo y la frase que dio Uriel. Nuevo pedido muestra el tabulador de
+la PC, va por ventanas (Clienta, Servicio, Cobro, Ticket) y se abre con el «+» al centro de la isla;
+Perfil pasó a la esquina de Inicio. Lo que cambia el avance va solo en línea. Sin dependencias
+ni cambios de esquema. Pruebas de la app y de contrato en verde, sin datos reales.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Dar de alta los lugares en la PC, armar la APK y probarla en el Motorola.

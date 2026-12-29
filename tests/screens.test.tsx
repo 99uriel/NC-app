@@ -153,7 +153,11 @@ describe('pantallas de la Fase 1', () => {
 
   it('Inicio sin permiso de pedidos no los ofrece', async () => {
     setup({ home: async () => ({ metrics: { pending: 0, today: 0, tomorrow: 0, overdue: 0, ready: 0, late: 0 }, day: '2026-12-09', timezone: 'x' }) }, []);
-    const text = texts(await render(<InicioScreen />));
+    const tree = await render(<InicioScreen />);
+    const text = texts(tree);
+    // El perfil (y cerrar sesión) siempre se alcanza desde la esquina.
+    await act(async () => tree.root.findAll((n) => n.props.accessibilityLabel === 'Perfil' && n.props.onPress)[0].props.onPress());
+    expect(mockRouter.navigate).toHaveBeenCalledWith('/perfil');
     expect(text).toContain('no tiene pedidos para consultar');
     expect(text).not.toContain('Entregas de hoy');
   });

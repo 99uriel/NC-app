@@ -41,13 +41,14 @@ export function Screen({ children, bottom = false }: { children: ReactNode; bott
   );
 }
 
-export function ScreenHeader({ title, subtitle, back = false }: { title: string; subtitle?: string; back?: boolean }) {
+// onBack: para las pantallas por pasos, donde la flecha regresa un paso antes de salir.
+export function ScreenHeader({ title, subtitle, back = false, onBack }: { title: string; subtitle?: string; back?: boolean; onBack?: () => void }) {
   const router = useRouter();
   return (
     <View className="px-5 pb-3 pt-3">
       {back && (
         <Pressable
-          onPress={() => router.back()}
+          onPress={onBack ?? (() => router.back())}
           accessibilityRole="button"
           accessibilityLabel="Volver"
           className="mb-2 h-11 w-11 items-center justify-center rounded-full bg-papel active:opacity-70"

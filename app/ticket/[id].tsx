@@ -3,6 +3,7 @@ import { Alert, RefreshControl, ScrollView } from 'react-native';
 
 import { useAuth, useSync } from '../../src/auth/AuthProvider';
 import { Text } from '../../src/components/Text';
+import { OrderSteps, TICKET_STEP } from '../../src/components/OrderSteps';
 import { TicketSheet } from '../../src/components/TicketSheet';
 import { ErrorBox, Loading, Screen, ScreenHeader } from '../../src/components/ui';
 import { useLoad } from '../../src/hooks/useLoad';
@@ -13,7 +14,8 @@ import { clearTicketDue, listTicketsDue } from '../../src/sync/tickets';
 // Ticket de la PC. Sin conexión, un comprobante provisional con la copia del celular; al volver la
 // conexión se cambia solo por el ticket con QR.
 export default function TicketScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // nuevo: se llegó al terminar un pedido nuevo; es su último paso.
+  const { id, nuevo } = useLocalSearchParams<{ id: string; nuevo?: string }>();
   const orderId = Number(id);
   const { read, user, db, timezone, offline, syncNow, refreshQueue } = useAuth();
   const sync = useSync();
@@ -53,6 +55,7 @@ export default function TicketScreen() {
   return (
     <Screen bottom>
       <ScreenHeader title={ticket.token ? 'Ticket' : 'Comprobante'} subtitle={`${ticket.folio} · ${ticket.name}`} back />
+      {nuevo ? <OrderSteps current={TICKET_STEP} /> : null}
       <ScrollView contentContainerClassName="px-5 pb-10" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}>
         {ticket.token ? null : (
           <Text className="mb-3 text-sm text-cafe/80">
