@@ -37,7 +37,7 @@ npx tsc --noEmit
 npx jest
 ```
 
-`npx jest` debe terminar con algo como `172 passed` (18 se saltan; es normal).
+`npx jest` debe terminar sin fallos (unas 20 se saltan porque necesitan la PC; es normal).
 
 Después revisa la PC de un jalón (solo lee, no instala nada):
 
@@ -75,7 +75,7 @@ $env:NC_CONTRACT_URL="http://127.0.0.1:8080"
 npm run test:contract
 ```
 
-Debe decir `18 passed`. Esta prueba también crea en la copia la cuenta ficticia
+No debe fallar ninguna. Esta prueba también crea en la copia la cuenta ficticia
 `admin-prueba` con contraseña `contraseña-ficticia-123`, que usaremos en el celular.
 
 Cierra el servidor de la ventana A con `Ctrl + C`.
@@ -126,6 +126,7 @@ adb devices
 ```
 $env:NC_CA_CERT="D:\NC-certificados\nc-ca.pem"
 $env:NC_SERVER_HOST="192.168.1.50"
+$env:NC_FIRMA="D:\NC-certificados\firma.properties"
 npx expo prebuild --platform android
 npx expo run:android --variant release
 ```
@@ -133,8 +134,8 @@ npx expo run:android --variant release
 La primera vez tarda (baja herramientas). Al terminar, la app se abre sola en el Motorola.
 
 - La carpeta `android` que se crea no se sube a GitHub (está excluida).
-- Esta APK de prueba va firmada con la llave de pruebas. Antes de repartirla a las colaboradoras
-  se crea la llave definitiva (gratis); eso va después.
+- `NC_FIRMA` firma la APK con la llave propia de NC (ver `docs/certificado-nc.md`). Si el celular tiene
+  una versión con otra firma, Android no la actualiza: sincroniza, desinstala e instala de nuevo.
 
 ## 7. Pruebas en el Motorola (celular en el mismo wifi que ROCKET)
 
@@ -151,6 +152,22 @@ La primera vez tarda (baja herramientas). Al terminar, la app se abre sola en el
 4. **Reintento sin duplicar:** activa modo avión → registra otro cobro de `100` en efectivo →
    queda "por confirmar" → quita el modo avión → espera la sincronización → debe aparecer
    **una sola vez** (pagado $400, saldo $200).
+
+### Pedido completo, de recepción a entrega
+
+Antes, en la copia de prueba de la PC: Perfil → Ubicaciones y servicios → agrega un lugar con uso
+"Pendientes" y otro con uso "Listos".
+
+1. Abre el folio de prueba → toca su lugar en **Estante de pendientes**.
+2. **Marcar terminado** en cada servicio → **Aprobar revisión**.
+3. Toca un lugar del **Rack de pedidos listos**: el pedido debe quedar "Listo".
+4. Con saldo, la app debe decir cuánto falta cobrar y no dejar entregar sin motivo.
+5. Liquida el saldo → **Entregar pedido** → confirma. Debe decir "Salida registrada".
+
+### Ticket sin conexión
+
+1. Modo avión → **Nuevo pedido** → guardar: debe abrir un **Comprobante provisional**, sin QR.
+2. Quita el modo avión → espera: debe ofrecer **Ver ticket con QR** con su folio.
 
 ### Certificado (las 4 de `docs/certificado-nc.md`)
 

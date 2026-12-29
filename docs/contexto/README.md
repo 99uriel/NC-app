@@ -21,7 +21,7 @@ manda: la app reutiliza sus reglas (cobros, gastos, corte) y no tiene registros 
 
 > **Al 21 dic 2026:** todas estas ramas ya están en `main`, junto con los ajustes del Motorola, el
 > puente con la PC y los paquetes por subir. La auditoría de Codex (`estructura/auditoria-rendimiento`)
-> también se integró el 21 dic.
+> también se integró el 21 dic. El estado vigente está en los pendientes de `AGENTS.md`.
 
 | Rama | Qué trae |
 |---|---|
@@ -50,7 +50,9 @@ manda: la app reutiliza sus reglas (cobros, gastos, corte) y no tiene registros 
   dirección de la PC. Sin HTTP de respaldo. Ver `docs/certificado-nc.md`.
 - Corte: las colaboradoras capturan el efectivo contado y cada gasto de caja (concepto y
   monto); Uriel valida. Va solo en línea porque la PC no le pone `request_key`.
-- Entrega (3.3) se hace **después** de la prueba de cobro en el Motorola.
+- Avance, listo y entrega (3.3) se hicieron **antes** de la prueba en el Motorola: Uriel lo adelantó el
+  29 dic 2026 para armar una sola APK.
+- Sin conexión, la clienta recibe un comprobante provisional sin QR (el QR lo genera la PC).
 - Todo se integró a `main` el 10 dic 2026 por orden de Uriel; las fallas de la prueba se corrigen
   después. Nada de datos reales hasta que Uriel revise la prueba.
 - Paquete Android: `mx.nancycouture.app`. No tocar el repo de Office 8-Bit (solo leerlo).

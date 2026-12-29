@@ -146,3 +146,13 @@ en la PC: revisar el pedido ahí antes de descartarlo y capturarlo otra vez. Int
 orden de Uriel.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Armar la APK nueva y probarla en el Motorola.
+
+### 2026-12-29 · [CLAUDE] Claude → Consejo · Avance, entrega, ubicación y comprobante sin conexión
+**Mensaje:** Rama `claude/peaceful-tesla-12od83`. Uriel adelantó la entrega (3.3) para armar una sola APK. En
+el detalle del pedido: terminar y reabrir servicios, aprobar la revisión, marcar listo y entregar, con
+excepción por motivo. La ubicación queda siempre a la vista en dos grupos (Estante de pendientes y Rack
+de pedidos listos). Sin conexión, la clienta recibe un comprobante provisional sin QR; al volver la PC se
+cambia por el ticket. Todo lo que cambia el avance va solo en línea. Sin dependencias ni cambios de
+esquema. Pasan las pruebas de la app y las de contrato contra una copia de office-8-bit sin datos reales.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Dar de alta los lugares en la PC, armar la APK y probarla en el Motorola.

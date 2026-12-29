@@ -46,20 +46,20 @@ Al inicio de cada entrada en `Consejo.md` (cuando exista) y como
 - `[CLAUDE] Claude`
 - `[GEMINI] Gemini` — manual, por Uriel
 
-## Pendientes (actualizado 21 dic 2026 por [CLAUDE] Claude)
+## Pendientes (actualizado 29 dic 2026 por [CLAUDE] Claude)
 
-Contexto completo para retomar: `docs/contexto/README.md`. Todo está en `main`, incluida la
-auditoría de rendimiento de Codex (integrada el 21 dic): Gastos ya sigue el contrato de la PC.
+Contexto completo para retomar: `docs/contexto/README.md`.
 
-1. **Armar la APK nueva** con lo que hay en `main` e instalarla en el Motorola.
-2. **Prueba en el Motorola** con `docs/guia-prueba-noche.md`: la APK ya se instaló y se conectó
-   (11 dic); falta instalar la APK nueva y el folio de $600 con abono de $300 por transferencia sin
-   duplicar. Hasta que Uriel la revise: nada de datos reales.
-3. **3.3 Entrega y cobro** (después de la prueba): ver `docs/plan-fase3.md`.
-4. **Capturas de pantalla**: necesitan `react-native-web` (dependencia nueva, gratis): esperar el
-   permiso de Uriel.
-5. **Antes de repartir la APK** a las colaboradoras: crear la llave de firma definitiva (gratis,
-   fuera de GitHub). La app ya sabe firmar con la llave propia de NC (`plugins/withNcSigning.js`).
+1. **Dar de alta en la PC los lugares del taller** (Perfil → Ubicaciones y servicios), con uso
+   «Pendientes» o «Listos»: sin ellos la app no tiene dónde ubicar prendas.
+2. **Armar la APK nueva** e instalarla en el Motorola, firmada con la llave propia de NC.
+3. **Prueba en el Motorola** con `docs/guia-prueba-noche.md`: folio de $600 con abono de $300 sin
+   duplicar, comprobante sin conexión y pedido completo de recepción a entrega. Hasta que Uriel la
+   revise: nada de datos reales.
+4. **Antes de repartir la APK**: una cuenta por persona con sus permisos revisados, y respaldo en USB
+   de la llave de firma y de la autoridad del certificado.
+5. **Después**: asignar trabajo desde el celular, leer el QR con la cámara, reportes. Las capturas de
+   pantalla automáticas necesitan `react-native-web` (dependencia nueva): esperar permiso de Uriel.
 6. Decisiones abiertas de la Fase 3: ver el final de `docs/plan-fase3.md`.
 
 ## Informe final (en español sencillo)

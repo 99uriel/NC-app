@@ -51,16 +51,21 @@ datos reales hasta que Uriel revise la prueba en el Motorola.**
   importe es el saldo exacto se envía como liquidación; si es menor, como abono.
 - Suma en el día del cobro y conserva la fecha de la venta (lo hace la PC).
 
-## 3.3 Entrega — pendiente
+## 3.3 Avance, listo y entrega — HECHO (29 dic 2026)
 
-- Ruta `POST orders/:id/delivery` con `version` y `reason` opcional.
-- Entrega ordinaria: pedido "Listo", saldo en cero y todas las prendas con ubicación activa.
-- Excepción: permiso `deliveries.override` y motivo obligatorio (hasta 300 letras).
-- La entrega abarca el folio completo. Flujo sugerido: liquidar (3.2) y luego entregar, en la
-  misma pantalla "Entrega y cobro".
-- Va en la cola con la misma idea de "guardar antes de enviar". Ojo: la ruta de entrega no lleva
-  `request_key`; un reintento con el pedido ya entregado responde el pedido (no duplica), pero
-  hay que probarlo contra la PC antes de permitirla sin conexión.
+Todo está en el detalle del pedido (`app/pedido/[id].tsx`); qué botón ve cada quien lo decide
+`src/orders/work.ts` con las mismas reglas que la PC, que siempre las vuelve a comprobar.
+
+- **Ubicación** siempre a la vista, en dos grupos según su uso en la PC: Estante de pendientes y
+  Rack de pedidos listos. Un toque mueve todas las prendas del folio.
+- **Marcar terminado** cada servicio (`services.complete`). Reabrir pide además `orders.change`.
+- **Aprobar revisión** cuando todos los servicios están terminados (`orders.change`).
+- **Marcar listo:** con la revisión hecha, tocar un lugar del rack deja listo el pedido.
+- **Entregar pedido:** listo, sin saldo y con ubicación. Pide confirmar. Si falta algo, dice qué, y
+  quien tenga `deliveries.override` puede entregar con motivo.
+- **Solo en línea.** La PC no les pone `request_key` y piden la versión del pedido. Si se corta la
+  conexión, la app vuelve a leer el pedido; repetir una entrega ya guardada no la duplica
+  (comprobado en `tests/contract.test.ts`).
 
 ## 3.4 Corte de caja — HECHO (rama `estructura/fase3-corte`)
 
@@ -97,7 +102,7 @@ La PC ya tiene el corte "a ciegas" (`operativo_cash.py`), que es lo que se neces
 
 1. 3.1 Cobros (hecho) → prueba en Motorola y revisión de Uriel.
 2. 3.2 Liquidación (reutiliza 3.1).
-3. 3.3 Entrega y cobro.
+3. 3.3 Avance, listo y entrega (hecho).
 4. 3.4 Corte de caja (colaboradoras) y validación (Uriel).
 5. 3.5 Gastos del taller.
 
@@ -108,4 +113,4 @@ contrato en modo demo.
 
 - Si los cobros y gastos sin conexión deben tener su propia tabla en el celular. Hoy van en
   `local_meta`, que basta para uno por pedido; una tabla aparte sería un cambio de esquema.
-- Si la entrega se permite sin conexión (ver 3.3).
+- Si la entrega se permite sin conexión (hoy no, ver 3.3).
