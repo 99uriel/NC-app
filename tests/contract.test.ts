@@ -168,7 +168,7 @@ maybe('contrato con el servidor real', () => {
         dueDay: nextWorkday(day).slice(0, 10), dueTime: '12:00',
         lines: [{ description: service.name, quantity: '1', price: pesos(service.unit_minor! - 100), notes: '', reason: 'Clienta frecuente' }],
       };
-      const context = { catalog: [service], now: new Date(), timezone, requestKey: key('pedido-0010') };
+      const context = { catalog: [service], now: new Date(), timezone, requestKey: key('pedido-0020') };
       const { price_reason: reason, ...bare } = buildPayload(draft, context).items[0];
       expect(reason).toBe('Clienta frecuente');
       const refusal = await client.createOrder({ ...buildPayload(draft, context), items: [bare] }).catch((e) => e);
@@ -278,6 +278,62 @@ maybe('contrato con el servidor real', () => {
       expect(ticket.token.length).toBeGreaterThan(20);
       expect(ticket.items).toEqual([{ description: 'Bastilla de contrato', quantity: 1, unit_minor: 30000, notes: 'Acabado a mano' }]);
       expect((await client.issueTicket(created.id)).token).toBe(ticket.token);
+    });
+
+    it('avance completo: terminar, revisar, marcar listo, liquidar y entregar', async () => {
+      const { day } = await client.home();
+      let order = await client.createOrder(
+        newOrder(nextWorkday(day), key('pedido-0030'), {
+          client: { id: null, name: `Clienta Entrega ${RUN}`, phone: `8186${PHONE}`, confirm_new: false },
+          items: [{ description: 'Bastilla de contrato', quantity: 2, unit_minor: 30000, catalog_id: null }],
+          payment: { kind: 'pending', method: 'cash', amount_minor: 0 },
+        }) as never,
+      );
+      const id = order.id;
+      const refused = (call: Promise<unknown>) => call.then(() => null, (e: ApiError) => e.status);
+
+      expect(await refused(client.approveReview(id, order.version))).toBe(409); // faltan servicios
+      const stale = order.version;
+      for (const unit of order.units) order = await client.changeUnit(id, unit.id, 'complete', order.version);
+      expect(order.state).toBe('work');
+      // Repetir algo que ya se guardó no lo cuenta dos veces; reabrir con una versión vieja se rechaza.
+      expect((await client.changeUnit(id, order.units[0].id, 'complete', stale)).version).toBe(order.version);
+      expect(await refused(client.changeUnit(id, order.units[0].id, 'reopen', stale))).toBe(409);
+
+      order = await client.approveReview(id, order.version);
+      expect(order.state).toBe('review');
+      expect(await refused(client.markReady(id, null, order.version))).toBe(422); // sin ubicación
+      const spot = (await client.config()).locations[0];
+      order = await client.markReady(id, spot.id, order.version);
+      expect(order.state).toBe('ready');
+      expect(order.garments.every((g) => g.location_id === spot.id)).toBe(true);
+
+      expect(await refused(client.deliver(id, order.version))).toBe(422); // con saldo pide motivo
+      order = await client.addPayment(id, {
+        kind: 'settlement', method: 'cash', amount_minor: order.balance_minor as number, reference: '', version: order.version, request_key: key('cobro-0030'),
+      });
+      order = await client.deliver(id, order.version);
+      expect(order.state).toBe('delivered');
+      const again = await client.deliver(id, order.version - 1); // la respuesta se perdió y se repite
+      expect(again.version).toBe(order.version);
+      expect(again.movements?.filter((m) => m.event === 'deliver')).toHaveLength(1);
+    });
+
+    it('reabrir un servicio regresa a costura y la excepción entrega con motivo', async () => {
+      const { day } = await client.home();
+      let order = await client.createOrder(
+        newOrder(nextWorkday(day), key('pedido-0021'), {
+          client: { id: null, name: `Clienta Excepcion ${RUN}`, phone: `8187${PHONE}`, confirm_new: false },
+          items: [{ description: 'Bastilla de contrato', quantity: 1, unit_minor: 30000, catalog_id: null }],
+          payment: { kind: 'pending', method: 'cash', amount_minor: 0 },
+        }) as never,
+      );
+      order = await client.changeUnit(order.id, order.units[0].id, 'complete', order.version);
+      order = await client.approveReview(order.id, order.version);
+      order = await client.changeUnit(order.id, order.units[0].id, 'reopen', order.version);
+      expect(order.state).toBe('work');
+      order = await client.deliver(order.id, order.version, 'Motivo de prueba');
+      expect(order.state).toBe('delivered');
     });
 
     it('gasto del taller: reenviar la misma clave no lo duplica y otra cantidad da conflict', async () => {

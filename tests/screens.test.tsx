@@ -1,9 +1,10 @@
 import React from 'react';
-import { Text, TextInput } from 'react-native';
+import { Alert, Text, TextInput } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 
 import type { NcClient } from '../src/api/client';
+import { ApiError } from '../src/api/errors';
 import type { OrderDetail, OrderSummary } from '../src/api/types';
 
 const mockUseAuth = jest.fn();
@@ -312,12 +313,133 @@ describe('pantallas de la Fase 1', () => {
     }));
     setup({ order: async () => unplaced, config, moveGarments }, ['orders.read', 'locations.move']);
     const tree = await render(<PedidoScreen />);
+    // Las ubicaciones están a la vista, sin abrir nada antes.
     expect(texts(tree)).toContain('Sin asignar');
-    expect(config).not.toHaveBeenCalled();
-    await press(tree, 'Asignar');
-    expect(config).toHaveBeenCalledTimes(1);
+    expect(texts(tree)).toContain('Estante de pendientes');
+    expect(texts(tree)).not.toContain('Rack de pedidos listos');
     await press(tree, 'Mesa de práctica');
     expect(moveGarments).toHaveBeenCalledWith(12, 7, 1);
+  });
+
+  describe('avance y entrega', () => {
+    const WORKER = ['orders.read', 'services.complete', 'orders.change', 'locations.move', 'deliveries.confirm'];
+    const config = async () => ({
+      locations: [
+        { id: 1, code: 'DEMO-01', label: 'Lunes', kind: 'pending' as const, active: 1 },
+        { id: 9, code: 'DEMO-09', label: 'Listos 1', kind: 'ready' as const, active: 1 },
+      ],
+      catalog: [],
+      workers: [],
+    });
+    const finished = detail().units.map((u) => ({ ...u, completed_at: '2026-12-09T10:00' }));
+    beforeEach(() => mockParams.mockReturnValue({ id: '12' }));
+    afterEach(() => jest.restoreAllMocks());
+
+    it('Marcar terminado avisa a la PC y la revisión aparece con lo que ella contestó', async () => {
+      const after = detail({ version: 2, units: finished });
+      const order = jest.fn(async () => detail());
+      const changeUnit = jest.fn(async () => { order.mockResolvedValue(after); return after; });
+      const approveReview = jest.fn(async () => detail({ version: 3, state: 'review', units: finished }));
+      setup({ order, config, changeUnit, approveReview }, WORKER);
+      const tree = await render(<PedidoScreen />);
+      expect(texts(tree)).not.toContain('Aprobar revisión');
+      await press(tree, 'Marcar terminado');
+      expect(changeUnit).toHaveBeenCalledWith(12, 2, 'complete', 1);
+      expect(texts(tree)).not.toContain('Marcar terminado');
+      await press(tree, 'Aprobar revisión');
+      expect(approveReview).toHaveBeenCalledWith(12, 2); // versión nueva, no la del inicio
+      expect(texts(tree)).toContain('Marcar listo donde está');
+    });
+
+    it('con la revisión hecha, tocar el rack deja listo el pedido; el estante solo lo mueve', async () => {
+      const markReady = jest.fn(async () => detail({ state: 'ready', version: 2, units: finished }));
+      const moveGarments = jest.fn(async () => detail({ state: 'review', units: finished }));
+      setup({ order: async () => detail({ state: 'review', units: finished }), config, markReady, moveGarments }, WORKER);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Lunes'); // ya está ahí: no manda nada
+      expect(moveGarments).not.toHaveBeenCalled();
+      await press(tree, 'Listos 1');
+      expect(markReady).toHaveBeenCalledWith(12, 9, 1);
+      expect(moveGarments).not.toHaveBeenCalled();
+    });
+
+    it('antes de la revisión, tocar el rack solo mueve las prendas', async () => {
+      const markReady = jest.fn();
+      const moveGarments = jest.fn(async () => detail({ version: 2 }));
+      setup({ order: async () => detail(), config, markReady, moveGarments }, WORKER);
+      await press(await render(<PedidoScreen />), 'Listos 1');
+      expect(moveGarments).toHaveBeenCalledWith(12, 9, 1);
+      expect(markReady).not.toHaveBeenCalled();
+    });
+
+    it('dos toques seguidos mandan un solo cambio', async () => {
+      const changeUnit = jest.fn(async () => detail({ version: 2 }));
+      setup({ order: async () => detail(), config, changeUnit }, WORKER);
+      const tree = await render(<PedidoScreen />);
+      let node: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Marcar terminado') ?? null;
+      while (node && typeof node.props.onPress !== 'function') node = node.parent;
+      const tap = node?.props.onPress as () => void;
+      await act(async () => { tap(); tap(); });
+      expect(changeUnit).toHaveBeenCalledTimes(1);
+    });
+
+    it('entrega solo tras confirmar, y con saldo dice qué falta', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const deliver = jest.fn(async () => detail({ state: 'delivered', version: 2, units: finished, balance_minor: 0 }));
+      setup({ order: async () => detail({ state: 'ready', units: finished, balance_minor: 0 }), config, deliver }, WORKER);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Entregar pedido');
+      expect(deliver).not.toHaveBeenCalled();
+      await act(async () => alert.mock.calls[0][2]?.[1]?.onPress?.());
+      expect(deliver).toHaveBeenCalledWith(12, 1, '');
+      expect(texts(tree)).toContain('Salida registrada');
+
+      setup({ order: async () => detail({ state: 'ready', units: finished }), config, deliver }, WORKER);
+      const text = texts(await render(<PedidoScreen />));
+      expect(text).toContain('Para entregar falta cobrar $225.00.');
+      expect(text).not.toContain('Entregar pedido');
+      expect(text).not.toContain('Entregar con excepción');
+    });
+
+    it('la excepción pide motivo y lo manda', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const deliver = jest.fn(async () => detail({ state: 'delivered', version: 2 }));
+      setup({ order: async () => detail({ state: 'ready', units: finished }), config, deliver }, [...WORKER, 'deliveries.override']);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Entregar con excepción');
+      await act(async () => tree.root.findByType(TextInput).props.onChangeText(' Paga mañana '));
+      await press(tree, 'Autorizar entrega');
+      await act(async () => alert.mock.calls[0][2]?.[1]?.onPress?.());
+      expect(deliver).toHaveBeenCalledWith(12, 1, 'Paga mañana');
+    });
+
+    it('si otra persona lo cambió antes, muestra lo que dijo la PC y vuelve a leer el pedido', async () => {
+      const order = jest.fn(async () => detail());
+      const changeUnit = jest.fn(async () => { throw new ApiError('conflict', 409, 'El pedido cambió. Abre su versión actual antes de continuar.'); });
+      setup({ order, config, changeUnit }, WORKER);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Marcar terminado');
+      expect(texts(tree)).toContain('El pedido cambió.');
+      expect(order).toHaveBeenCalledTimes(2);
+    });
+
+    it('sin conexión los cambios quedan apagados y lo explica', async () => {
+      setup({ order: async () => detail(), config }, WORKER);
+      mockUseAuth.mockReturnValue({ ...mockUseAuth(), offline: true });
+      const tree = await render(<PedidoScreen />);
+      expect(texts(tree)).toContain('Sin conexión con la PC');
+      const off = tree.root.findAll((n) => n.props.accessibilityLabel?.startsWith?.('Marcar terminado') && typeof n.props.onPress === 'function');
+      expect(off.length).toBeGreaterThan(0);
+      expect(off.every((n) => n.props.disabled)).toBe(true);
+    });
+
+    it('quien solo consulta no ve botones para cambiar el pedido', async () => {
+      setup({ order: async () => detail({ state: 'ready', units: finished, balance_minor: 0 }), config });
+      const text = texts(await render(<PedidoScreen />));
+      for (const label of ['Marcar terminado', 'Reabrir', 'Aprobar revisión', 'Marcar listo', 'Entregar pedido', 'Mover de lugar']) {
+        expect(text).not.toContain(label);
+      }
+    });
   });
 
   it('Detalle sin permiso de ubicaciones no ofrece cambiarla', async () => {

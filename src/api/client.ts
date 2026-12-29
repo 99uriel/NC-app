@@ -229,6 +229,21 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     async moveGarments(orderId: number, locationId: number, version: number): Promise<OrderDetail> {
       return (await post(`orders/${orderId}/move`, { location_id: locationId, version })) as OrderDetail;
     },
+    // Avance del pedido. Solo en línea: la PC no les pone request_key y pide la versión actual.
+    async changeUnit(orderId: number, unitId: number, action: 'complete' | 'reopen', version: number): Promise<OrderDetail> {
+      return (await post(`orders/${orderId}/unit/${unitId}`, { action, version })) as OrderDetail;
+    },
+    async approveReview(orderId: number, version: number): Promise<OrderDetail> {
+      return (await post(`orders/${orderId}/status`, { state: 'review', version })) as OrderDetail;
+    },
+    // locationId null: las prendas se quedan donde están (todas deben tener ubicación).
+    async markReady(orderId: number, locationId: number | null, version: number): Promise<OrderDetail> {
+      return (await post(`orders/${orderId}/status`, { state: 'ready', location_id: locationId, confirm_location: true, version })) as OrderDetail;
+    },
+    // Entrega el folio completo. Con motivo es una excepción (requiere deliveries.override).
+    async deliver(orderId: number, version: number, reason = ''): Promise<OrderDetail> {
+      return (await post(`orders/${orderId}/delivery`, { reason, version })) as OrderDetail;
+    },
     // Saldos por cobrar de todos los pedidos (requiere sales.read).
     async balances(): Promise<Balances> {
       return (await request('GET', 'sales/balances')) as Balances;
