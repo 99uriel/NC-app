@@ -24,7 +24,7 @@ import { colors } from '../../src/theme/colors';
 // Costura dorada del encabezado. Quieta: animarla competía con la sincronización al abrir.
 function Thread() {
   return (
-    <Svg pointerEvents="none" width="100%" height={170} viewBox="0 0 390 170" preserveAspectRatio="none" style={{ position: 'absolute', top: 40, left: 0 }}>
+    <Svg pointerEvents="none" width="100%" height={170} viewBox="0 0 390 170" preserveAspectRatio="none" style={{ position: 'absolute', top: 72, left: 0 }}>
       <Path
         d="M-10 70 C 90 18, 170 128, 260 64 S 380 18, 410 48"
         fill="none"

@@ -5,13 +5,14 @@ import { act, create } from 'react-test-renderer';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 
 import { ApiError } from '../src/api/errors';
-import type { ExpensePayload } from '../src/api/types';
+import type { ExpensePayload, SalesPeriod } from '../src/api/types';
 import type { Db } from '../src/db/types';
 import { listPendingExpenses } from '../src/sync/expenses';
 import { createTestDb } from './helpers/testDb';
 
 const mockUseAuth = jest.fn();
 const mockPush = jest.fn();
+const mockNavigate = jest.fn();
 const mockOpen = jest.fn();
 jest.mock('../src/auth/AuthProvider', () => ({
   useAuth: () => mockUseAuth(),
@@ -21,7 +22,7 @@ jest.mock('../src/auth/AuthProvider', () => ({
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
   return {
-    useRouter: () => ({ push: mockPush, back: jest.fn() }),
+    useRouter: () => ({ push: mockPush, back: jest.fn(), navigate: mockNavigate }),
     useLocalSearchParams: () => ({}),
     useFocusEffect: (callback: () => void | (() => void)) => useEffect(callback, [callback]),
   };
@@ -41,8 +42,16 @@ let db: Db;
 let online = true;
 const sent: ExpensePayload[] = [];
 
-function setup(permissions = ['expenses.manage']) {
+const WEEK: SalesPeriod = {
+  from: '2026-12-07', to: '2026-12-13', new_orders: 3, contracted_minor: 90000, received_minor: 55500, expense_minor: 10000, profit_minor: 45500,
+  days: [{ day: '2026-12-08', new_orders: 2, contracted_minor: 60000 }, { day: '2026-12-10', new_orders: 1, contracted_minor: 30000 }],
+};
+const owed = (id: number) => ({ id, name: `Clienta ${id}`, balance_minor: id * 1000, orders: [{ id, folio: `NC-00000${id}`, balance_minor: id * 1000 }] });
+
+function setup(permissions = ['expenses.manage'], role = 'nancy') {
   const api = {
+    salesWeek: async (day: string) => (day === '2026-12-07' ? WEEK : { ...WEEK, new_orders: 0, contracted_minor: 0, days: [] }),
+    balances: async () => ({ balance_minor: 15000, clients: [1, 2, 3, 4, 5].map(owed) }),
     addExpense: async (p: ExpensePayload) => {
       if (!online) throw new ApiError('network', null, 'sin red');
       sent.push(p);
@@ -50,12 +59,13 @@ function setup(permissions = ['expenses.manage']) {
     },
   };
   const state = {
-    user: { id: 1 },
+    user: { id: 1, role },
     db,
     day: '2026-12-10',
     timezone: 'America/Monterrey',
     can: (p: string) => permissions.includes(p),
     request: (call: (c: unknown) => Promise<unknown>) => call(api),
+    read: (call: (c: unknown) => Promise<unknown>, fallback: (d: Db) => Promise<unknown>) => (online ? call(api) : fallback(db)),
     refreshQueue: jest.fn(async () => {}),
     sync: { running: false, pending: 0, needsReview: 0, lastSync: null, error: null, version: 0 },
   };
@@ -185,5 +195,44 @@ describe('Ventas', () => {
     expect(mockPush).toHaveBeenCalledWith('/gasto');
     setup([]);
     expect(texts(await render(<VentasScreen />))).toContain('no tiene opciones de ventas');
+  });
+
+  const label = (tree: ReactTestRenderer, text: string) =>
+    tree.root.findAll((n) => n.props.accessibilityLabel === text && typeof n.props.onPress === 'function')[0];
+
+  it('muestra lo vendido por día y los saldos más grandes; lo cobrado, solo a Administración', async () => {
+    setup(['sales.read', 'cash.close']);
+    const tree = await render(<VentasScreen />);
+    let text = texts(tree);
+    for (const part of ['Vendido esta semana', '$900.00', '3 pedidos · 07 dic al 13 dic', 'Jueves 10', '$300.00 · 1 pedido', 'Por cobrar', '$150.00', 'Corte de caja']) {
+      expect(text).toContain(part);
+    }
+    // El corte es a ciegas: ni lo cobrado ni la ganancia.
+    for (const hidden of ['Cobrado', 'Ganancia', '$555.00', '$455.00']) expect(text).not.toContain(hidden);
+    expect(text.indexOf('Clienta 5')).toBeLessThan(text.indexOf('Clienta 2'));
+    expect(text).not.toContain('Clienta 1');
+    await act(async () => label(tree, 'martes 8 de diciembre: $600.00, 2 pedidos').props.onPress());
+    expect(texts(tree)).toContain('$600.00 · 2 pedidos');
+    await press(tree, 'Ver los 5 pedidos');
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/pedidos', params: expect.objectContaining({ state: 'unpaid' }) });
+
+    await act(async () => label(tree, 'Semana anterior').props.onPress());
+    await act(async () => {});
+    text = texts(tree);
+    expect(text).toContain('Vendido en la semana');
+    expect(text).toContain('Sin ventas');
+
+    setup(['sales.read'], 'admin');
+    expect(texts(await render(<VentasScreen />))).toContain('Cobrado | $555.00 | Gastos | $100.00 | Ganancia | $455.00');
+  });
+
+  it('sin conexión conserva los saldos de la copia y dice qué falta', async () => {
+    online = false;
+    setup(['sales.read', 'expenses.manage']);
+    const text = texts(await render(<VentasScreen />));
+    online = true;
+    expect(text).toContain('necesitan conexión con la PC');
+    expect(text).toContain('Sin saldos pendientes');
+    expect(text).toContain('Registrar gasto');
   });
 });

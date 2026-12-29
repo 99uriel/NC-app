@@ -154,7 +154,8 @@ motivo. La ubicación queda a la vista en dos racks, en cuadrícula (A1, A2… /
 de la PC. Sin conexión sale un comprobante provisional sin QR, e Inicio avisa cuántos tickets con QR
 faltan por mandar. El ticket lleva el logo y la frase que dio Uriel. Nuevo pedido muestra el tabulador de
 la PC, va por ventanas (Clienta, Servicio, Cobro, Ticket) y se abre con el «+» al centro de la isla;
-Perfil pasó a la esquina de Inicio. Lo que cambia el avance va solo en línea. Sin dependencias
+Perfil pasó a la esquina de Inicio. Ventas muestra lo vendido por día y los saldos; lo cobrado solo lo ve
+Administración, porque el corte es a ciegas. Lo que cambia el avance va solo en línea. Sin dependencias
 ni cambios de esquema. Pruebas de la app y de contrato en verde, sin datos reales.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Dar de alta los lugares en la PC, armar la APK y probarla en el Motorola.

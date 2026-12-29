@@ -7,7 +7,7 @@
 import { createClient } from '../src/api/client';
 import type { NcClient } from '../src/api/client';
 import { ApiError } from '../src/api/errors';
-import { pesos } from '../src/format';
+import { dayInZone, pesos } from '../src/format';
 import { buildPayload, emptyDraft } from '../src/orders/draft';
 
 const URL_BASE = process.env.NC_CONTRACT_URL;
@@ -271,6 +271,11 @@ maybe('contrato con el servidor real', () => {
       const owing = (await client.balances()).clients.flatMap((c) => c.orders).find((o) => o.id === created.id);
       expect((await client.orders({ state: 'pending', q: `Clienta Ubicar ${RUN}` })).orders[0].version).toBe(moved.version); // decide si se baja el detalle
       expect(owing).toEqual({ id: created.id, folio: created.folio, balance_minor: 10000 });
+
+      const week = await client.salesWeek(dayInZone(new Date(created.created_at), 'America/Monterrey'));
+      expect(week.new_orders).toBeGreaterThan(0);
+      expect(week.contracted_minor).toBe(week.days.reduce((sum, d) => sum + d.contracted_minor, 0));
+      expect(week.days[0]).toMatchObject({ day: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), new_orders: expect.any(Number) });
 
       // Ticket con QR: pedirlo otra vez sin cambios devuelve el mismo código.
       const ticket = await client.issueTicket(created.id);

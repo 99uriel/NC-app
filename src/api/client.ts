@@ -16,6 +16,7 @@ import type {
   OrderQuery,
   OrderSummary,
   ReadyOrder,
+  SalesPeriod,
   Role,
   Ticket,
 } from './types';
@@ -247,6 +248,10 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     // Saldos por cobrar de todos los pedidos (requiere sales.read).
     async balances(): Promise<Balances> {
       return (await request('GET', 'sales/balances')) as Balances;
+    },
+    // Ventas de la semana (lunes a domingo) que contiene ese día (requiere sales.read).
+    async salesWeek(day: string): Promise<SalesPeriod> {
+      return (await request('GET', `sales/period${queryString({ period: 'week', date: day })}`)) as SalesPeriod;
     },
     // Ticket con QR del pedido (requiere tickets.issue). Si nada cambió, la PC devuelve el mismo.
     async issueTicket(orderId: number): Promise<Ticket> {
