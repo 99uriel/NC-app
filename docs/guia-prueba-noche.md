@@ -158,7 +158,7 @@ La primera vez tarda (baja herramientas). Al terminar, la app se abre sola en el
 Antes, en la copia de prueba de la PC: Perfil → Ubicaciones y servicios → agrega un lugar con uso
 "Pendientes" y otro con uso "Listos".
 
-1. Abre el folio de prueba → toca su lugar en **Estante de pendientes**.
+1. Abre el folio de prueba → toca su lugar en **Rack Recibido**.
 2. **Marcar terminado** en cada servicio → **Aprobar revisión**.
 3. Toca un lugar del **Rack de pedidos listos**: el pedido debe quedar "Listo".
 4. Con saldo, la app debe decir cuánto falta cobrar y no dejar entregar sin motivo.

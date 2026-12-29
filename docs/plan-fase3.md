@@ -56,8 +56,9 @@ datos reales hasta que Uriel revise la prueba en el Motorola.**
 Todo está en el detalle del pedido (`app/pedido/[id].tsx`); qué botón ve cada quien lo decide
 `src/orders/work.ts` con las mismas reglas que la PC, que siempre las vuelve a comprobar.
 
-- **Ubicación** siempre a la vista, en dos grupos según su uso en la PC: Estante de pendientes y
-  Rack de pedidos listos. Un toque mueve todas las prendas del folio.
+- **Ubicación** siempre a la vista, en dos grupos según su uso en la PC: Rack Recibido y
+  Rack de pedidos listos. Un toque mueve todas las prendas del folio. Los lugares con letra y número
+  («Recibido A1») se dibujan como cuadrícula, un renglón por letra; el acomodo se define en la PC.
 - **Marcar terminado** cada servicio (`services.complete`). Reabrir pide además `orders.change`.
 - **Aprobar revisión** cuando todos los servicios están terminados (`orders.change`).
 - **Marcar listo:** con la revisión hecha, tocar un lugar del rack deja listo el pedido.
