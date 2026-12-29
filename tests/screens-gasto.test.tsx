@@ -35,6 +35,7 @@ jest.mock('react-native-safe-area-context', () => {
 
 /* eslint-disable import/first */
 import VentasScreen from '../app/(tabs)/ventas';
+import { GoalCard } from '../src/components/GoalCard';
 import GastoScreen from '../app/gasto';
 /* eslint-enable import/first */
 
@@ -224,6 +225,29 @@ describe('Ventas', () => {
 
     setup(['sales.read'], 'admin');
     expect(texts(await render(<VentasScreen />))).toContain('Cobrado | $555.00 | Gastos | $100.00 | Ganancia | $455.00');
+  });
+
+  it('la meta de la semana motiva: en Ventas con importes, en Inicio solo el porcentaje', async () => {
+    const goal = async (minor: number | null) => {
+      WEEK.goal_minor = minor;
+      setup(['sales.read']);
+      return [texts(await render(<VentasScreen />)), texts(await render(<GoalCard today="2026-12-07" />))];
+    };
+    let [sales, home] = await goal(120000);
+    expect(sales).toContain('Faltan $300.00 | 75 % de $1,200.00');
+    expect(home).toBe('¡Ya casi llegamos! | Meta de la semana | 75 %');
+    [sales, home] = await goal(90001);
+    expect(home).toContain('99 %');
+    [sales, home] = await goal(60000);
+    expect(sales).toContain('¡Meta cumplida! | 150 % de $600.00');
+    expect(home).toContain('¡Meta cumplida!');
+    [sales, home] = await goal(null); // sin meta en la PC
+    expect(sales).not.toContain(' % de ');
+    expect(home).toBe('');
+    WEEK.goal_minor = 120000;
+    setup([]);
+    expect(texts(await render(<GoalCard today="2026-12-07" />))).toBe('');
+    delete WEEK.goal_minor;
   });
 
   it('sin conexión conserva los saldos de la copia y dice qué falta', async () => {

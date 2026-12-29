@@ -10,9 +10,11 @@ import { Text } from '../../src/components/Text';
 
 import type { Balances, SalesPeriod } from '../../src/api/types';
 import { useAuth } from '../../src/auth/AuthProvider';
+import { GoalBar } from '../../src/components/GoalCard';
 import { Card, ErrorBox, lift, Loading, Screen, ScreenHeader, Seam } from '../../src/components/ui';
 import { addDays, dayInZone, dueCaption, longDay, money, weekStart, WEEKDAYS_INITIAL } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
+import { weekGoal } from '../../src/orders/goal';
 import { nextNavigationToken, unpaidRows } from '../../src/orders/filters';
 import { unpaidFromCache } from '../../src/sync/cache';
 import { colors } from '../../src/theme/colors';
@@ -48,6 +50,7 @@ function WeekSales({ sales, start, today, onWeek }: { sales: SalesPeriod | null;
     });
   }, [sales, start]);
   const top = Math.max(1, ...days.map((d) => d.sold));
+  const goal = weekGoal(sales);
   const chosen = days.find((d) => d.day === picked) ?? days[0];
 
   return (
@@ -67,6 +70,15 @@ function WeekSales({ sales, start, today, onWeek }: { sales: SalesPeriod | null;
         <>
           <Text className="font-serif text-[42px] leading-[46px] text-marfil">{money(sales.contracted_minor)}</Text>
           <Text className="mt-0.5 text-sm text-marfil/75">{orders(sales.new_orders)} · {shortDay(start)} al {shortDay(addDays(start, 6))}</Text>
+          {goal ? (
+            <View className="mt-3">
+              <GoalBar percent={goal.percent} done={goal.done} dark />
+              <View className="mt-1.5 flex-row justify-between">
+                <Text className="text-xs font-semibold text-dorado">{goal.done ? goal.cheer : `Faltan ${money(goal.missing)}`}</Text>
+                <Text className="text-xs text-marfil/75">{goal.percent} % de {money(goal.goal)}</Text>
+              </View>
+            </View>
+          ) : null}
           <View className="mt-4 flex-row">
             {days.map((d, i) => {
               const active = d.day === chosen.day;

@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { useAuth } from '../../src/auth/AuthProvider';
+import { GoalCard } from '../../src/components/GoalCard';
 import { SyncStatus } from '../../src/components/SyncStatus';
 import { TicketsNotice } from '../../src/components/TicketsNotice';
 import { Text } from '../../src/components/Text';
@@ -135,6 +136,7 @@ export default function InicioScreen() {
             </View>
 
             <TicketsNotice />
+            <GoalCard today={today} />
             {error ? <ErrorBox message={error} /> : null}
 
             <Text className="mx-6 mb-2.5 mt-6 font-serif text-2xl text-cafe">Tu taller</Text>

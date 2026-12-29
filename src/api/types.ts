@@ -73,6 +73,8 @@ export interface SalesPeriod {
   received_minor: number;
   expense_minor: number;
   profit_minor: number;
+  // Parte de la meta mensual (Finanzas) que toca a la semana; null sin meta, ausente en una PC anterior.
+  goal_minor?: number | null;
   days: { day: string; new_orders: number; contracted_minor: number }[];
 }
 

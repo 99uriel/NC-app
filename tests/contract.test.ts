@@ -275,6 +275,7 @@ maybe('contrato con el servidor real', () => {
       const week = await client.salesWeek(dayInZone(new Date(created.created_at), 'America/Monterrey'));
       expect(week.new_orders).toBeGreaterThan(0);
       expect(week.contracted_minor).toBe(week.days.reduce((sum, d) => sum + d.contracted_minor, 0));
+      expect(week.goal_minor).not.toBeUndefined(); // null si la PC no tiene meta del mes
       expect(week.days[0]).toMatchObject({ day: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), new_orders: expect.any(Number) });
 
       // Ticket con QR: pedirlo otra vez sin cambios devuelve el mismo código.
