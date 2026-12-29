@@ -12,6 +12,34 @@ const isReviewed = (order: OrderDetail) => order.state === 'review' || order.sta
 
 export const isUnplaced = (order: OrderDetail) => order.garments.some((g) => !g.delivered_at && g.location_id === null);
 
+interface Spot {
+  id: number;
+  label: string;
+}
+
+// Lugares de un rack como cuadrícula: "Recibido A1", "Recibido A2" y "Recibido B1" dan los renglones
+// [A1, A2] y [B1]. Lo que no lleva letra y número va junto al final, con su nombre completo.
+export function spotRows<T extends Spot>(spots: T[]): (T & { short: string })[][] {
+  const rows = new Map<string, (T & { short: string; order: number })[]>();
+  const loose: (T & { short: string })[] = [];
+  const names = spots.map((spot) => /(?:^|[\s-])([A-Z])-?(\d+)$/i.exec(spot.label.trim()));
+  const shorts = names.map((name) => name && `${name[1].toUpperCase()}${Number(name[2])}`);
+  spots.forEach((spot, index) => {
+    const name = names[index];
+    const short = shorts[index];
+    if (!name || !short) {
+      loose.push({ ...spot, short: spot.label });
+      return;
+    }
+    const letter = name[1].toUpperCase();
+    // Dos lugares que se abrevian igual llevan el nombre completo para no confundirlos.
+    const unique = shorts.filter((other) => other === short).length === 1;
+    rows.set(letter, [...(rows.get(letter) ?? []), { ...spot, short: unique ? short : spot.label, order: Number(name[2]) }]);
+  });
+  const grid = [...rows.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row.sort((a, b) => a.order - b.order));
+  return loose.length ? [...grid, loose] : grid;
+}
+
 // Terminar un servicio, o reabrirlo si se marcó por error. Reabrir regresa el pedido a costura.
 export function unitAction(order: OrderDetail, unit: ServiceUnit, can: Can): 'complete' | 'reopen' | null {
   if (isClosed(order) || !can('services.complete')) return null;

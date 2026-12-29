@@ -1,7 +1,7 @@
 // Reglas de los botones del pedido: las mismas que comprueba la PC.
 import { ApiError } from '../src/api/errors';
 import type { OrderDetail, OrderState, ServiceUnit } from '../src/api/types';
-import { canMarkReady, canReview, deliveryBlockers, deliveryMode, unitAction, workErrorText } from '../src/orders/work';
+import { canMarkReady, canReview, deliveryBlockers, deliveryMode, spotRows, unitAction, workErrorText } from '../src/orders/work';
 
 const unit = (completed: boolean): ServiceUnit => ({
   id: completed ? 1 : 2, garment_id: 1, assigned_to: null, started_at: null, completed_at: completed ? '2030-01-07T10:00' : null,
@@ -74,5 +74,19 @@ describe('mensajes de la PC', () => {
     expect(workErrorText(new ApiError('conflict', 409, 'Error 409'))).toContain('Alguien más cambió esto');
     expect(workErrorText(new ApiError('server', 500, 'traza interna'))).not.toContain('traza');
     expect(workErrorText(new ApiError('timeout', null, ''))).toContain('antes de repetirlo');
+  });
+});
+
+describe('racks en cuadrícula', () => {
+  const rows = (...labels: string[]) => spotRows(labels.map((label, id) => ({ id, label }))).map((row) => row.map((spot) => spot.short));
+
+  it('un renglón por letra, en orden de número', () => {
+    expect(rows('Recibido B1', 'Recibido A10', 'Recibido A2', 'Recibido A1', 'Recibido B2')).toEqual([['A1', 'A2', 'A10'], ['B1', 'B2']]);
+    expect(rows('A1', 'R-B-2')).toEqual([['A1'], ['B2']]);
+  });
+
+  it('otros nombres van completos al final y los repetidos no se abrevian', () => {
+    expect(rows('Miércoles', 'Recibido A1', 'Listos 1')).toEqual([['A1'], ['Miércoles', 'Listos 1']]);
+    expect(rows('Recibido A1', 'Costura A1', 'Costura A2')).toEqual([['Recibido A1', 'Costura A1', 'A2']]);
   });
 });

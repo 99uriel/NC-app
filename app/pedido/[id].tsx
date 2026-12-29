@@ -12,12 +12,13 @@ import { Text } from '../../src/components/Text';
 import { Card, ErrorBox, Loading, Rise, Screen, ScreenHeader, Seam, StatusBadge } from '../../src/components/ui';
 import { localDue, money, receivedDay, STATE_LABELS } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
-import { canMarkReady, canReview, deliveryBlockers, deliveryMode, isUnplaced, unitAction, workErrorText } from '../../src/orders/work';
+import { canMarkReady, canReview, deliveryBlockers, deliveryMode, isUnplaced, spotRows, unitAction, workErrorText } from '../../src/orders/work';
 import { orderFromCache, readConfig, saveDetail } from '../../src/sync/cache';
+import { pendingFor } from '../../src/sync/payments';
 import { colors } from '../../src/theme/colors';
 
 const SPOT_GROUPS: readonly (readonly [LocationKind, string])[] = [
-  ['pending', 'Estante de pendientes'],
+  ['pending', 'Rack Recibido'],
   ['ready', 'Rack de pedidos listos'],
   ['other', 'Otros lugares'],
 ];
@@ -124,7 +125,7 @@ export default function PedidoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
   const router = useRouter();
-  const { read, request, db, timezone, can, offline, syncNow } = useAuth();
+  const { read, request, db, user, timezone, can, offline, syncNow } = useAuth();
   const loadLocations = can('locations.move');
   const { data, error, loading, refreshing, reload, retry } = useLoad(
     () => read((c) => c.order(orderId), (d, ctx) => orderFromCache(d, orderId, ctx)),
@@ -145,7 +146,7 @@ export default function PedidoScreen() {
   const [excepting, setExcepting] = useState(false);
   const [reason, setReason] = useState('');
   const latest = updated?.id === orderId ? updated : null;
-  const order = latest && (!data || latest.version >= data.version) ? latest : data;
+  const order = latest && (!data || latest.version > data.version) ? latest : data;
 
   if (error && !order) {
     return (
@@ -190,6 +191,12 @@ export default function PedidoScreen() {
     setBusy(true);
     setProblem(null);
     try {
+      // Un cobro sin confirmar lleva la versión actual: si el pedido cambia antes, la PC lo rechazaría.
+      const waiting = db && user ? await pendingFor(db, user.id, order.id) : null;
+      if (waiting && !waiting.error) {
+        setProblem({ at, text: 'Hay un cobro de este pedido por confirmar con la PC. Sincroniza antes de cambiarlo.' });
+        return;
+      }
       const saved = await request((c) => call(c, order));
       setUpdated(saved);
       // La PC ya lo guardó: si falla la copia del celular, se corrige en la siguiente sincronización.
@@ -269,22 +276,26 @@ export default function PedidoScreen() {
                 return (
                   <View key={kind} className="mt-3">
                     <Text className="mb-1.5 text-xs font-semibold text-cafe/70">{title}</Text>
-                    <View className="flex-row flex-wrap gap-2">
-                      {group.map((spot) => {
-                        const active = isAt(spot.id);
-                        return (
-                          <Pressable
-                            key={spot.id}
-                            onPress={() => place(spot)}
-                            disabled={locked}
-                            accessibilityRole="button"
-                            accessibilityLabel={`${title}: ${spot.label}`}
-                            accessibilityState={{ selected: active, disabled: locked }}
-                            className={`min-h-[44px] justify-center rounded-full border px-4 active:opacity-70 ${active ? 'border-cafe bg-cafe' : 'border-dorado/60 bg-marfil'} ${locked ? 'opacity-40' : ''}`}>
-                            <Text className={`text-sm ${active ? 'font-semibold text-marfil' : 'text-cafe'}`}>{spot.label}</Text>
-                          </Pressable>
-                        );
-                      })}
+                    <View className="gap-2">
+                      {spotRows(group).map((row) => (
+                        <View key={row[0].id} className="flex-row flex-wrap gap-2">
+                          {row.map((spot) => {
+                            const active = isAt(spot.id);
+                            return (
+                              <Pressable
+                                key={spot.id}
+                                onPress={() => place(spot)}
+                                disabled={locked}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${title}: ${spot.label}`}
+                                accessibilityState={{ selected: active, disabled: locked }}
+                                className={`min-h-[44px] min-w-[56px] items-center justify-center rounded-full border px-4 active:opacity-70 ${active ? 'border-cafe bg-cafe' : 'border-dorado/60 bg-marfil'} ${locked ? 'opacity-40' : ''}`}>
+                                <Text className={`text-sm ${active ? 'font-semibold text-marfil' : 'text-cafe'}`}>{spot.short}</Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      ))}
                     </View>
                   </View>
                 );

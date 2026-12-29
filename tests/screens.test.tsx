@@ -6,6 +6,8 @@ import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 import type { NcClient } from '../src/api/client';
 import { ApiError } from '../src/api/errors';
 import type { OrderDetail, OrderSummary } from '../src/api/types';
+import { clearPending, savePending } from '../src/sync/payments';
+import { createTestDb } from './helpers/testDb';
 
 const mockUseAuth = jest.fn();
 const mockParams = jest.fn(() => ({}));
@@ -315,7 +317,7 @@ describe('pantallas de la Fase 1', () => {
     const tree = await render(<PedidoScreen />);
     // Las ubicaciones están a la vista, sin abrir nada antes.
     expect(texts(tree)).toContain('Sin asignar');
-    expect(texts(tree)).toContain('Estante de pendientes');
+    expect(texts(tree)).toContain('Rack Recibido');
     expect(texts(tree)).not.toContain('Rack de pedidos listos');
     await press(tree, 'Mesa de práctica');
     expect(moveGarments).toHaveBeenCalledWith(12, 7, 1);
@@ -370,6 +372,25 @@ describe('pantallas de la Fase 1', () => {
       await press(await render(<PedidoScreen />), 'Listos 1');
       expect(moveGarments).toHaveBeenCalledWith(12, 9, 1);
       expect(markReady).not.toHaveBeenCalled();
+    });
+
+    it('con un cobro por confirmar no cambia el pedido, para que la PC no rechace el cobro', async () => {
+      const db = await createTestDb();
+      const payment = {
+        userId: 1, orderId: 12, folio: 'NC-000012',
+        payload: { kind: 'partial' as const, method: 'cash' as const, amount_minor: 1000, reference: '', version: 1, request_key: 'nc-prueba-espera-0001' },
+      };
+      await savePending(db, payment);
+      const changeUnit = jest.fn(async () => detail({ version: 2 }));
+      setup({ order: async () => detail(), config, changeUnit }, WORKER);
+      mockUseAuth.mockReturnValue({ ...mockUseAuth(), db });
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Marcar terminado');
+      expect(changeUnit).not.toHaveBeenCalled();
+      expect(texts(tree)).toContain('Hay un cobro de este pedido por confirmar');
+      await clearPending(db, 12, payment);
+      await press(tree, 'Marcar terminado');
+      expect(changeUnit).toHaveBeenCalledTimes(1);
     });
 
     it('dos toques seguidos mandan un solo cambio', async () => {
