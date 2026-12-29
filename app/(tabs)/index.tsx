@@ -12,6 +12,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { useAuth } from '../../src/auth/AuthProvider';
 import { SyncStatus } from '../../src/components/SyncStatus';
+import { TicketsNotice } from '../../src/components/TicketsNotice';
 import { Text } from '../../src/components/Text';
 import { Card, ErrorBox, lift, Rise } from '../../src/components/ui';
 import { longDay } from '../../src/format';
@@ -138,6 +139,7 @@ export default function InicioScreen() {
             </View>
 
             {newOrder}
+            <TicketsNotice />
             {error ? <ErrorBox message={error} /> : null}
 
             <Text className="mx-6 mb-2.5 mt-6 font-serif text-2xl text-cafe">Tu taller</Text>

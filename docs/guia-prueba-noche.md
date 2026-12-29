@@ -168,6 +168,8 @@ Antes, en la copia de prueba de la PC: Perfil → Ubicaciones y servicios → ag
 
 1. Modo avión → **Nuevo pedido** → guardar: debe abrir un **Comprobante provisional**, sin QR.
 2. Quita el modo avión → espera: debe ofrecer **Ver ticket con QR** con su folio.
+3. Regresa a **Inicio** sin mandarlo: debe avisar "Falta mandar 1 ticket con QR". Mándalo, contesta "Sí, ya
+   se mandó" y el aviso debe quitarse.
 
 ### Certificado (las 4 de `docs/certificado-nc.md`)
 

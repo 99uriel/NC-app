@@ -1,6 +1,6 @@
 // Pantalla del ticket con QR: datos de la PC, imagen y menú de compartir del teléfono.
 import React from 'react';
-import { Text } from 'react-native';
+import { Alert, Text } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 
@@ -10,6 +10,7 @@ import type { Db } from '../src/db/types';
 import { withFallback } from '../src/sync/fallback';
 import { saveDetail } from '../src/sync/cache';
 import { enqueueOrder, listOutbox, markFailed, markSent } from '../src/sync/outbox';
+import { listTicketsDue } from '../src/sync/tickets';
 import { createFakePc } from './helpers/fakePc';
 import { createTestDb } from './helpers/testDb';
 
@@ -74,6 +75,7 @@ function setup(issueTicket: (id: number) => Promise<Ticket>) {
     db,
     offline: false,
     syncNow: jest.fn(),
+    refreshQueue: jest.fn(async () => {}),
     can: () => true,
     read: async (online: (c: unknown) => Promise<unknown>, cached: (d: Db, ctx: unknown) => Promise<unknown>) =>
       (await withFallback(() => online(api), () => cached(db, { now: new Date(), today: '2026-12-10' }))).data,
@@ -210,6 +212,23 @@ describe('Comprobante de un pedido que sigue en el celular', () => {
     expect(text).toContain('NC-000055');
     expect(text).toContain('Ver ticket con QR');
     expect(text).not.toContain('Mandar por WhatsApp');
+  });
+
+  it('al mandar el ticket con QR pregunta si salió, y solo entonces quita el aviso', async () => {
+    await markSent(db, (await listOutbox(db, 1))[0].id, 55, 'NC-000055', new Date().toISOString());
+    mockParams.mockReturnValue({ id: '55' });
+    mockCapture.mockResolvedValue('file:///ticket.png');
+    mockShare.mockResolvedValue(undefined);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const tree = await render();
+    let button: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Mandar por WhatsApp') ?? null;
+    while (button && typeof button.props.onPress !== 'function') button = button.parent;
+    await act(async () => button?.props.onPress());
+    for (let i = 0; i < 5; i += 1) await act(async () => {});
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(await listTicketsDue(db, 1)).toHaveLength(1);
+    await act(async () => alert.mock.calls[0][2]?.[1]?.onPress?.());
+    expect(await listTicketsDue(db, 1)).toEqual([]);
   });
 
   it('si la PC lo rechazó, ya no se puede mandar', async () => {

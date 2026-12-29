@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { RefreshControl, ScrollView } from 'react-native';
+import { Alert, RefreshControl, ScrollView } from 'react-native';
 
 import { useAuth, useSync } from '../../src/auth/AuthProvider';
 import { Text } from '../../src/components/Text';
@@ -8,19 +8,29 @@ import { ErrorBox, Loading, Screen, ScreenHeader } from '../../src/components/ui
 import { useLoad } from '../../src/hooks/useLoad';
 import { noteFromCache } from '../../src/orders/ticket';
 import type { TicketNote } from '../../src/orders/ticket';
+import { clearTicketDue, listTicketsDue } from '../../src/sync/tickets';
 
 // Ticket de la PC. Sin conexión, un comprobante provisional con la copia del celular; al volver la
 // conexión se cambia solo por el ticket con QR.
 export default function TicketScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
-  const { read, user, timezone, offline, syncNow } = useAuth();
+  const { read, user, db, timezone, offline, syncNow, refreshQueue } = useAuth();
   const sync = useSync();
   const { data: ticket, error, loading, refreshing, reload, retry } = useLoad(
     () => read<TicketNote>((c) => c.issueTicket(orderId), async (d, ctx) => (user ? noteFromCache(d, user.id, orderId, ctx) : null)),
     orderId,
     { refresh: sync.version, offline, reconnect: syncNow },
   );
+
+  // Solo la persona sabe si WhatsApp lo mandó: hasta que lo confirme, sigue en el aviso de pendientes.
+  async function confirmSent() {
+    if (!db || !user || !(await listTicketsDue(db, user.id)).some((due) => due.orderId === orderId)) return;
+    Alert.alert('¿Se mandó el ticket?', 'Si todavía no, se queda en el aviso de tickets por mandar.', [
+      { text: 'Todavía no', style: 'cancel' },
+      { text: 'Sí, ya se mandó', onPress: () => void clearTicketDue(db, user.id, orderId).then(refreshQueue) },
+    ]);
+  }
 
   // Si la PC ya contestó con un error, el provisional deja de valer (por ejemplo, se canceló el pedido).
   if (error && !ticket?.token) {
@@ -49,7 +59,7 @@ export default function TicketScreen() {
             Sin conexión con la PC. Es provisional y lleva los datos guardados en el celular; el ticket con QR sale al volver la conexión. Desliza hacia abajo para intentar de nuevo.
           </Text>
         )}
-        <TicketSheet ticket={ticket} timezone={timezone} />
+        <TicketSheet ticket={ticket} timezone={timezone} onShared={ticket.token ? () => void confirmSent() : undefined} />
       </ScrollView>
     </Screen>
   );

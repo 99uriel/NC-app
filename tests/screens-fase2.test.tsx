@@ -13,6 +13,7 @@ import { saveClients } from '../src/sync/cache';
 import { savePendingExpense } from '../src/sync/expenses';
 import { enqueueOrder, listOutbox, markFailed, markSent } from '../src/sync/outbox';
 import { savePending } from '../src/sync/payments';
+import { clearTicketDue, listTicketsDue } from '../src/sync/tickets';
 import { createTestDb } from './helpers/testDb';
 
 const mockUseAuth = jest.fn();
@@ -43,6 +44,7 @@ import NuevoPedidoScreen from '../app/nuevo-pedido';
 import PendientesScreen from '../app/pendientes';
 import PerfilScreen from '../app/(tabs)/perfil';
 import { SyncStatus } from '../src/components/SyncStatus';
+import { TicketsNotice } from '../src/components/TicketsNotice';
 /* eslint-enable import/first */
 
 const SALE = ['orders.create', 'orders.schedule', 'prices.authorize'];
@@ -503,9 +505,39 @@ describe('Pendientes por enviar', () => {
     expect(texts(await render(<PendientesScreen />))).not.toContain('Comprobante provisional');
   });
 
+  it('avisa de quién falta el ticket con QR hasta que se confirma', async () => {
+    const id = await queue('Clienta Uno', 'nc-prueba-uno-0001');
+    await markSent(db, id, 55, 'NC-000055', new Date().toISOString());
+    const state = setup({}, ['tickets.issue']);
+    const tree = await render(<PendientesScreen />);
+    expect(texts(tree)).toContain('Falta mandar su ticket con QR · NC-000055');
+    expect(texts(tree)).not.toContain('Enviado · NC-000055'); // no sale dos veces
+    await press(tree, 'Mandar ticket');
+    expect(mockRouter.push).toHaveBeenCalledWith('/ticket/55');
+    await press(tree, 'Ya lo mandé');
+    expect(await listTicketsDue(db, 1)).toEqual([]);
+    expect(state.refreshQueue).toHaveBeenCalled();
+    setup({}, []);
+    await markSent(db, id, 55, 'NC-000055', new Date().toISOString());
+    expect(texts(await render(<PendientesScreen />))).not.toContain('Falta mandar');
+  });
+
+  it('Inicio avisa cuántos tickets faltan, solo a quien puede darlos', async () => {
+    const sync = { running: false, pending: 0, needsReview: 0, tickets: 2, lastSync: null, error: null, version: 0 };
+    setup({ sync }, ['tickets.issue']);
+    const tree = await render(<TicketsNotice />);
+    await press(tree, 'Falta mandar 2 tickets con QR');
+    expect(mockRouter.push).toHaveBeenCalledWith('/pendientes');
+    setup({ sync }, []);
+    expect(texts(await render(<TicketsNotice />))).toBe('');
+    setup({ sync: { ...sync, tickets: 0 } }, ['tickets.issue']);
+    expect(texts(await render(<TicketsNotice />))).toBe('');
+  });
+
   it('lo ya enviado ofrece mandar el ticket solo con permiso', async () => {
     const id = await queue('Clienta Uno', 'nc-prueba-uno-0001');
     await markSent(db, id, 55, 'NC-000055', new Date().toISOString());
+    await clearTicketDue(db, 1, 55);
     setup({}, ['tickets.issue']);
     const tree = await render(<PendientesScreen />);
     expect(texts(tree)).toContain('Enviado · NC-000055');

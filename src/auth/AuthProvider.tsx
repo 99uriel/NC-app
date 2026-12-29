@@ -13,6 +13,7 @@ import { deleteMeta, readCacheUser, readLastSync, readLastUser, saveLastUser } f
 import { dayInZone } from '../format';
 import type { CacheContext } from '../sync/cache';
 import { queueReport, syncAll } from '../sync/engine';
+import { listTicketsDue } from '../sync/tickets';
 import { isOffline, withFallback } from '../sync/fallback';
 
 type Status = 'loading' | 'signedOut' | 'signedIn';
@@ -27,6 +28,8 @@ export interface SyncInfo {
   running: boolean;
   pending: number;
   needsReview: number;
+  // Tickets con QR por mandar de los pedidos capturados en este celular.
+  tickets: number;
   lastSync: string | null;
   error: string | null;
   // Cambia cada vez que la cola o la copia local cambian: sirve de llave para recargar pantallas.
@@ -82,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [offline, setOffline] = useState(false);
   const [db, setDb] = useState<Db | null>(null);
   const [lastUser, setLastUser] = useState<LastUser | null>(null);
-  const [sync, setSync] = useState<SyncInfo>({ running: false, pending: 0, needsReview: 0, lastSync: null, error: null, version: 0 });
+  const [sync, setSync] = useState<SyncInfo>({ running: false, pending: 0, needsReview: 0, tickets: 0, lastSync: null, error: null, version: 0 });
   const client = useRef<NcClient | null>(null);
   const verifiedClient = useRef<NcClient | null>(null);
   const connectionOffline = useRef(false);
@@ -116,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     verifiedClient.current = null;
     setConnectionOffline(false);
     setUser(null);
-    setSync((s) => ({ running: false, pending: 0, needsReview: 0, lastSync: null, error: null, version: s.version + 1 }));
+    setSync((s) => ({ running: false, pending: 0, needsReview: 0, tickets: 0, lastSync: null, error: null, version: s.version + 1 }));
     setStatus('signedOut');
   }, [setConnectionOffline]);
 
@@ -257,13 +260,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { db: d, user: u } = live.current;
     const c = client.current;
     if (!d || !u || !c) return;
-    const [report, lastSync] = await Promise.all([queueReport(d, u.id), readLastSync(d)]);
+    const [report, tickets, lastSync] = await Promise.all([queueReport(d, u.id), listTicketsDue(d, u.id), readLastSync(d)]);
     if (client.current !== c) return;
     c.reportQueue(report);
     setSync((s) => ({
       ...s,
       pending: report.pending,
       needsReview: report.review,
+      tickets: tickets.length,
       lastSync,
       version: s.version + 1,
     }));

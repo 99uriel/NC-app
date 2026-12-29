@@ -1,6 +1,7 @@
 // Cola de envíos: lo que se capturó en el celular y la PC todavía no confirma.
 import type { NewOrderPayload } from '../api/types';
 import type { Db } from '../db/types';
+import { addTicketDue } from './tickets';
 
 export type OutboxStatus = 'pending' | 'sent' | 'conflict' | 'rejected';
 
@@ -57,6 +58,8 @@ export async function countByStatus(db: Db, userId: number): Promise<{ pending: 
 }
 
 export async function markSent(db: Db, id: number, orderId: number, folio: string, nowIso: string) {
+  // Primero el aviso del ticket: si la app se cierra a la mitad, el reenvío lo deja igual.
+  await addTicketDue(db, id, orderId, folio);
   await db.run(
     `UPDATE outbox SET status = 'sent', error = NULL, order_id = ?, folio = ?, attempts = attempts + 1,
             updated_at = ? WHERE id = ?`,

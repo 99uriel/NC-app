@@ -13,6 +13,7 @@ import { discardItem, isDuplicateClient, listOutbox, resendAsNewClient, retryIte
 import type { OutboxItem } from '../src/sync/outbox';
 import { listPendingExpenses } from '../src/sync/expenses';
 import { listPending } from '../src/sync/payments';
+import { clearTicketDue, listTicketsDue } from '../src/sync/tickets';
 
 const STATUS: Record<OutboxItem['status'], string> = {
   pending: 'Por enviar',
@@ -29,12 +30,22 @@ export default function PendientesScreen() {
   const { data, error, loading, retry } = useLoad(
     async () => ({
       items: db && user ? await listOutbox(db, user.id) : [],
+      tickets: db && user && can('tickets.issue') ? await listTicketsDue(db, user.id) : [],
       payments: db && user ? (await listPending(db, user.id)).filter((p) => p.error) : [],
       expenses: db && user ? (await listPendingExpenses(db, user.id)).filter((e) => e.error) : [],
     }),
     'outbox',
     { refresh: sync.version },
   );
+
+  const ticketSent = async (orderId: number) => {
+    if (!db || !user) return;
+    await clearTicketDue(db, user.id, orderId);
+    await refreshQueue();
+  };
+
+  // Los que están en el aviso de tickets no se repiten en la lista de enviados.
+  const due = new Set(data?.tickets.map((ticket) => ticket.orderId));
 
   const retryOne = async (item: OutboxItem) => {
     if (!db) return;
@@ -89,10 +100,24 @@ export default function PendientesScreen() {
         <Loading />
       ) : (
         <FlatList
-          data={data.items}
+          data={data.items.filter((item) => item.order_id === null || !due.has(item.order_id))}
           ListHeaderComponent={
-            data.payments.length + data.expenses.length > 0 ? (
+            data.tickets.length + data.payments.length + data.expenses.length > 0 ? (
               <View className="mb-3 gap-3">
+                {data.tickets.map((ticket) => (
+                  <Card key={`ticket-${ticket.orderId}`}>
+                    <Text className="text-base font-semibold text-cafe">{ticket.label}</Text>
+                    <Text className="mt-0.5 text-sm text-vino">Falta mandar su ticket con QR · {ticket.folio}</Text>
+                    <View className="mt-2 flex-row gap-3">
+                      <Pressable onPress={() => router.push(`/ticket/${ticket.orderId}`)} className="rounded-lg border border-cafe bg-cafe px-3 py-1.5">
+                        <Text className="text-sm font-semibold text-marfil">Mandar ticket</Text>
+                      </Pressable>
+                      <Pressable onPress={() => void ticketSent(ticket.orderId)} className="rounded-lg border border-cafe px-3 py-1.5">
+                        <Text className="text-sm font-semibold text-cafe">Ya lo mandé</Text>
+                      </Pressable>
+                    </View>
+                  </Card>
+                ))}
                 {data.payments.map((p) => (
                   <Card key={`cobro-${p.orderId}`}>
                     <Text className="text-base font-semibold text-cafe">Cobro de {p.folio} · {money(p.payload.amount_minor)}</Text>
@@ -119,7 +144,7 @@ export default function PendientesScreen() {
           keyExtractor={(item) => String(item.id)}
           contentContainerClassName="px-5 pb-10"
           ItemSeparatorComponent={() => <View className="h-3" />}
-          ListEmptyComponent={<Empty text="No hay pedidos capturados en el celular." />}
+          ListEmptyComponent={due.size > 0 ? null : <Empty text="No hay pedidos capturados en el celular." />}
           refreshControl={<RefreshControl refreshing={sync.running} onRefresh={() => void syncNow(false)} />}
           renderItem={({ item }) => {
             const review = item.status === 'conflict' || item.status === 'rejected';

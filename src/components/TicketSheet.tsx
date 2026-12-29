@@ -28,7 +28,15 @@ const Divider = () => <View className="my-2 border-t border-crema" />;
 // Misma nota que imprime la PC, con el botón para mandarla. Con código (token) lleva el QR que la
 // PC lee al entregar; sin él es un comprobante provisional.
 // stillValid: se pregunta justo antes de mandarlo, por si la PC ya contestó mientras se veía.
-export function TicketSheet({ ticket, timezone, stillValid }: { ticket: TicketNote; timezone: string | null; stillValid?: () => Promise<boolean> }) {
+// onShared: al cerrar el menú de compartir. Android no dice si de verdad se mandó.
+interface SheetProps {
+  ticket: TicketNote;
+  timezone: string | null;
+  stillValid?: () => Promise<boolean>;
+  onShared?: () => void;
+}
+
+export function TicketSheet({ ticket, timezone, stillValid, onShared }: SheetProps) {
   const paper = useRef<View>(null);
   const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
@@ -45,6 +53,7 @@ export function TicketSheet({ ticket, timezone, stillValid }: { ticket: TicketNo
         mimeType: 'image/png',
         dialogTitle: ticket.token ? `Ticket ${ticket.folio}` : 'Comprobante provisional',
       });
+      onShared?.();
     } catch {
       setShareError('No se pudo preparar la imagen del ticket. Intenta de nuevo.');
     } finally {

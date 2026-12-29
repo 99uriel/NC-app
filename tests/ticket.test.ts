@@ -3,7 +3,9 @@ import type { NewOrderPayload, OrderDetail } from '../src/api/types';
 import type { Db } from '../src/db/types';
 import { noteFromCache, noteFromOutbox } from '../src/orders/ticket';
 import { listOrders, saveDetail } from '../src/sync/cache';
+import { enqueueOrder, markSent } from '../src/sync/outbox';
 import { savePending } from '../src/sync/payments';
+import { clearTicketDue, listTicketsDue } from '../src/sync/tickets';
 import { createFakePc } from './helpers/fakePc';
 import { createTestDb } from './helpers/testDb';
 
@@ -87,4 +89,36 @@ it('la copia recuerda la ubicación nueva aunque el detalle de la PC no traiga e
   delete moved.summary;
   await saveDetail(db, moved as OrderDetail, CTX.now.toISOString());
   expect((await listOrders(db, {}, CTX)).orders[0].locations).toBe('P-LUN');
+});
+
+describe('tickets con QR por mandar', () => {
+  const sent = async (userId: number, orderId: number) => {
+    const id = await enqueueOrder(db, userId, { ...payload, request_key: `nc-prueba-aviso-${orderId}` }, `Clienta ${orderId}`, CTX.now.toISOString());
+    await markSent(db, id, orderId, `NC-00000${orderId}`, CTX.now.toISOString());
+    return id;
+  };
+
+  it('quedan anotados por usuario al llegar a la PC y se quitan al mandarlos', async () => {
+    const id = await sent(1, 7);
+    await sent(1, 8);
+    await sent(2, 9);
+    await markSent(db, id, 7, 'NC-000007', CTX.now.toISOString()); // repetir no lo duplica
+    expect(await listTicketsDue(db, 1)).toEqual([
+      { userId: 1, orderId: 7, folio: 'NC-000007', label: 'Clienta 7' },
+      { userId: 1, orderId: 8, folio: 'NC-000008', label: 'Clienta 8' },
+    ]);
+    await clearTicketDue(db, 2, 7); // otra persona no lo quita
+    await clearTicketDue(db, 1, 8);
+    expect((await listTicketsDue(db, 1)).map((t) => t.orderId)).toEqual([7]);
+  });
+
+  it('un pedido cancelado o entregado deja de avisar', async () => {
+    await sent(1, 7);
+    for (const state of ['delivered', 'cancelled'] as const) {
+      await saveDetail(db, { ...createFakePc().order(), state }, CTX.now.toISOString());
+      expect(await listTicketsDue(db, 1)).toEqual([]);
+    }
+    await saveDetail(db, createFakePc().order(), CTX.now.toISOString());
+    expect(await listTicketsDue(db, 1)).toHaveLength(1);
+  });
 });
