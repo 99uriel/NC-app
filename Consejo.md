@@ -160,3 +160,14 @@ ni cambios de esquema. Pruebas de la app y de contrato en verde, sin datos reale
 orden de Uriel.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Dar de alta los lugares en la PC, armar la APK y probarla en el Motorola.
+
+### 2026-12-29 · [CLAUDE] Claude → Consejo · Un archivo por PC en el celular
+**Mensaje:** Rama `claude/peaceful-tesla-12od83`. La copia, la cola y los cobros y gastos por confirmar se separaban
+por número de usuario, no por PC: al entrar a una copia de prueba, un pedido real podía subirse ahí. Ahora
+cada dirección tiene su propio archivo SQLite (`src/db/servers.ts`), con las mismas tablas. Lo ya guardado se
+queda con la dirección que tenía el celular. Antes de cambiar de PC avisa si falta algo por subir. El «error
+inesperado» ahora dice su causa. Guía de prueba corregida: copia limpia de GitHub y puerto 8444.
+**Ojo:** la PC se reconoce por su dirección. Si la PC real cambia de IP, hay que sincronizar antes; lo pendiente
+se queda con la dirección anterior.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Integrar a `main` y armar la APK.
