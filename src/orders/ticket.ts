@@ -68,9 +68,10 @@ export function noteFromOrder(order: OrderDetail): TicketNote | null {
 export async function noteFromCache(db: Db, userId: number, orderId: number, ctx: CacheContext): Promise<TicketNote | null> {
   const order = await orderFromCache(db, orderId, ctx);
   const note = order && noteFromOrder(order);
-  if (!note) return null;
+  if (!order || !note) return null;
   const waiting = await pendingFor(db, userId, orderId);
-  if (!waiting || waiting.error) return note;
+  // Con otra versión, la PC ya lo contó en el pedido o lo va a rechazar: no se suma.
+  if (!waiting || waiting.error || waiting.payload.version !== order.version) return note;
   const { amount_minor, method } = waiting.payload;
   return {
     ...note,

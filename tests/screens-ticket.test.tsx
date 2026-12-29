@@ -14,14 +14,15 @@ import { createFakePc } from './helpers/fakePc';
 import { createTestDb } from './helpers/testDb';
 
 const mockUseAuth = jest.fn();
-const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn() };
+const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() };
+let mockSync = { version: 0 };
 const mockParams = jest.fn((): Record<string, string> => ({ id: '55' }));
 const mockQr = jest.fn();
 const mockCapture = jest.fn();
 const mockShare = jest.fn();
 jest.mock('../src/auth/AuthProvider', () => ({
   useAuth: () => mockUseAuth(),
-  useSync: () => ({ version: 0 }),
+  useSync: () => mockSync,
   errorText: (e: Error) => e.message,
 }));
 jest.mock('expo-router', () => {
@@ -94,6 +95,7 @@ async function render(screen = <TicketScreen />) {
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockSync = { version: 0 };
   mockParams.mockReturnValue({ id: '55' });
   db = await createTestDb();
   mockQr.mockReturnValue(null);
@@ -106,6 +108,7 @@ describe('Ticket con QR', () => {
     const text = texts(await render());
     expect(issue).toHaveBeenCalledWith(55);
     expect(text).toContain('Folio NC-000055 · V2');
+    expect(text).toContain('Nuestra garantía es la satisfacción del cliente');
     expect(text).toContain('Cliente: Clienta Ficticia');
     expect(text).toContain('2 × $300.00');
     expect(text).toContain('$600.00');
@@ -151,6 +154,21 @@ describe('Ticket con QR', () => {
     expect(text).not.toContain('Presenta tu código');
     expect(mockQr).not.toHaveBeenCalled();
   });
+
+  it('el provisional se quita si la PC responde que ya no se puede', async () => {
+    mockParams.mockReturnValue({ id: '7' });
+    await saveDetail(db, createFakePc().order(), new Date().toISOString());
+    const issue = jest.fn(async (): Promise<Ticket> => { throw new ApiError('network', null, 'Sin conexión con la PC.'); });
+    setup(issue);
+    const tree = await render();
+    expect(texts(tree)).toContain('COMPROBANTE PROVISIONAL');
+    issue.mockImplementation(async () => { throw new ApiError('conflict', 409, 'El pedido fue cancelado.'); });
+    mockSync = { version: 1 };
+    await act(async () => tree.update(<TicketScreen />));
+    for (let i = 0; i < 5; i += 1) await act(async () => {});
+    expect(texts(tree)).toContain('El pedido fue cancelado.');
+    expect(texts(tree)).not.toContain('Mandar por WhatsApp');
+  });
 });
 
 describe('Comprobante de un pedido que sigue en el celular', () => {
@@ -173,6 +191,17 @@ describe('Comprobante de un pedido que sigue en el celular', () => {
     expect(text).toContain('Transferencia $300.00');
     expect(text).toMatch(/Saldo pendiente \| \$300\.00/);
     expect(mockQr).not.toHaveBeenCalled();
+  });
+
+  it('si la PC lo rechaza mientras se ve, no lo manda y lo dice', async () => {
+    const tree = await render(<ProvisionalScreen />);
+    await markFailed(db, (await listOutbox(db, 1))[0].id, 'rejected', 'El total no es válido.', new Date().toISOString());
+    let button: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Mandar por WhatsApp') ?? null;
+    while (button && typeof button.props.onPress !== 'function') button = button.parent;
+    await act(async () => button?.props.onPress());
+    for (let i = 0; i < 5; i += 1) await act(async () => {});
+    expect(mockShare).not.toHaveBeenCalled();
+    expect(texts(tree)).toContain('El total no es válido.');
   });
 
   it('cuando la PC ya lo tiene, manda al ticket con QR', async () => {

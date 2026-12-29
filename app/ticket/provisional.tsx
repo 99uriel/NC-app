@@ -41,6 +41,13 @@ export default function ProvisionalScreen() {
     );
   }
 
+  // La PC puede aceptarlo o rechazarlo mientras se ve: entonces se muestra eso en vez de mandarlo.
+  const stillWaiting = async () => {
+    const now = db && user ? await outboxItem(db, user.id, key) : null;
+    if (now?.status === 'pending') return true;
+    retry();
+    return false;
+  };
   const refused = item.status === 'conflict' || item.status === 'rejected';
   return (
     <Screen bottom>
@@ -54,15 +61,15 @@ export default function ProvisionalScreen() {
         ) : refused ? (
           <>
             <Text className="text-sm text-red-800">La PC no aceptó este pedido: {item.error}</Text>
-            <Action label="Revisar en Pendientes" onPress={() => router.replace('/pendientes')} />
+            <Action label="Revisar en Pendientes" onPress={() => router.dismissTo('/pendientes')} />
           </>
         ) : (
           <>
             <Text className="mb-3 text-sm text-cafe/80">
               El pedido está guardado en el celular y falta que la PC lo reciba. Este comprobante es provisional; el ticket con QR sale al volver la conexión.
             </Text>
-            <TicketSheet ticket={noteFromOutbox(item)} timezone={timezone} />
-            <Action label="Ver pendientes por enviar" onPress={() => router.replace('/pendientes')} />
+            <TicketSheet ticket={noteFromOutbox(item)} timezone={timezone} stillValid={stillWaiting} />
+            <Action label="Ver pendientes por enviar" onPress={() => router.dismissTo('/pendientes')} />
           </>
         )}
       </ScrollView>

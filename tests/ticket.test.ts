@@ -61,6 +61,12 @@ describe('pedido que ya está en la PC', () => {
     expect(await noteFromCache(db, 1, 7, CTX)).toMatchObject({ paid_minor: 20000 });
   });
 
+  it('no cuenta dos veces un cobro que la PC ya sumó aunque el celular siga esperando respuesta', async () => {
+    await savePending(db, pending());
+    await saveDetail(db, detail({ version: 2 }), CTX.now.toISOString());
+    expect(await noteFromCache(db, 1, 7, CTX)).toMatchObject({ paid_minor: 20000, balance_minor: 40000 });
+  });
+
   it('sin copia, sin permiso de importes o cancelado no hay comprobante', async () => {
     expect(await noteFromCache(db, 1, 7, CTX)).toBeNull();
     await saveDetail(db, detail({ state: 'cancelled' }), CTX.now.toISOString());

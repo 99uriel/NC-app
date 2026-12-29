@@ -1,6 +1,6 @@
 import * as Sharing from 'expo-sharing';
 import { useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Image, Pressable, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { captureRef } from 'react-native-view-shot';
 
@@ -8,6 +8,9 @@ import { localDue, money, receivedDay } from '../format';
 import type { TicketNote } from '../orders/ticket';
 import { colors } from '../theme/colors';
 import { Text } from './Text';
+
+// Ícono de la app sobre el color del papel (#FFFDFA).
+const LOGO = require('../../assets/ticket-logo.png');
 
 const METHOD = { cash: 'Efectivo', transfer: 'Transferencia' } as const;
 
@@ -24,7 +27,8 @@ const Divider = () => <View className="my-2 border-t border-crema" />;
 
 // Misma nota que imprime la PC, con el botón para mandarla. Con código (token) lleva el QR que la
 // PC lee al entregar; sin él es un comprobante provisional.
-export function TicketSheet({ ticket, timezone }: { ticket: TicketNote; timezone: string | null }) {
+// stillValid: se pregunta justo antes de mandarlo, por si la PC ya contestó mientras se veía.
+export function TicketSheet({ ticket, timezone, stillValid }: { ticket: TicketNote; timezone: string | null; stillValid?: () => Promise<boolean> }) {
   const paper = useRef<View>(null);
   const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
@@ -34,6 +38,7 @@ export function TicketSheet({ ticket, timezone }: { ticket: TicketNote; timezone
     setSharing(true);
     setShareError(null);
     try {
+      if (stillValid && !(await stillValid())) return;
       const name = [ticket.folio, ticket.token ? `v${ticket.version}` : 'provisional'].filter(Boolean).join('-');
       const uri = await captureRef(paper, { format: 'png', fileName: `Nancy-Couture-${name}` });
       await Sharing.shareAsync(uri, {
@@ -62,7 +67,8 @@ export function TicketSheet({ ticket, timezone }: { ticket: TicketNote; timezone
 
       {/* collapsable={false}: Android necesita la vista real para tomarle la foto. */}
       <View ref={paper} collapsable={false} className="mt-4 rounded-xl border border-dorado px-4 py-5" style={{ backgroundColor: '#FFFDFA' }}>
-        <Text className="text-center font-serif text-3xl italic text-cafe">Nancy Couture</Text>
+        <Image source={LOGO} accessibilityIgnoresInvertColors style={{ width: 118, height: 96, alignSelf: 'center' }} />
+        <Text className="mt-1 text-center font-serif text-3xl italic text-cafe">Nancy Couture</Text>
         <Text className="text-center text-xs tracking-widest text-dorado">DESDE 1996</Text>
         <Text className="mt-3 text-center text-sm font-bold text-cafe">{ticket.token ? 'NOTA DE SERVICIO' : 'COMPROBANTE PROVISIONAL'}</Text>
         <Text className="text-center text-xs text-cafe/70">
@@ -113,7 +119,7 @@ export function TicketSheet({ ticket, timezone }: { ticket: TicketNote; timezone
         ) : (
           <Text className="mt-4 text-center text-xs text-cafe/70">Te mandaremos tu ticket con código en cuanto quede registrado en el taller.</Text>
         )}
-        <Text className="mt-1 text-center text-sm italic text-cafe">La garantía es que el cliente salga satisfecho.</Text>
+        <Text className="mt-1 text-center text-sm italic text-cafe">Nuestra garantía es la satisfacción del cliente</Text>
         <Text className="mt-1 text-center text-xs text-cafe/70">Comprobante no fiscal</Text>
       </View>
     </>
