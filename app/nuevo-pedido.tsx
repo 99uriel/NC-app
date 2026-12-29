@@ -28,7 +28,7 @@ import {
 } from '../src/orders/draft';
 import type { DraftField, OrderDraft } from '../src/orders/draft';
 import { knownClients, normalizeName, readConfig, saveClients, searchClientsCache } from '../src/sync/cache';
-import { enqueueOrder, sentOrderId } from '../src/sync/outbox';
+import { enqueueOrder, outboxItem } from '../src/sync/outbox';
 import { colors } from '../src/theme/colors';
 
 const PAYMENT_KINDS = [
@@ -230,29 +230,29 @@ export default function NuevoPedidoScreen() {
       return;
     }
 
-    // El pedido ya está guardado. Si la PC no lo confirma a tiempo, se muestra en Pendientes.
+    // El pedido ya está guardado. Si la PC lo rechaza, se muestra en Pendientes.
     void refreshQueue().catch(() => undefined);
     const openSaved = (route: Href) => {
       if (focused.current) router.replace(route);
       else savedRoute.current = route;
     };
+    // Sin la PC no hay ticket con QR, pero la clienta se lleva un comprobante provisional.
+    const provisional: Href = `/ticket/provisional?key=${requestKey}`;
     if (offline || !can('tickets.issue')) {
       void syncNow(false).catch(() => undefined);
-      openSaved('/pendientes');
+      openSaved(can('tickets.issue') ? provisional : '/pendientes');
       return;
     }
 
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const confirm = async () => {
-      await syncNow(false);
-      return sentOrderId(db, requestKey);
-    };
-    const orderId = await Promise.race([
-      confirm(),
-      new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), SEND_WAIT_MS))),
-    ]).catch(() => null);
+    await Promise.race([
+      syncNow(false),
+      new Promise<void>((resolve) => (timer = setTimeout(resolve, SEND_WAIT_MS))),
+    ]).catch(() => undefined);
     clearTimeout(timer);
-    openSaved(orderId ? `/ticket/${orderId}` : '/pendientes');
+    const saved = await outboxItem(db, user.id, requestKey).catch(() => null);
+    if (saved?.status === 'sent' && saved.order_id) openSaved(`/ticket/${saved.order_id}`);
+    else openSaved(saved?.status === 'pending' ? provisional : '/pendientes');
   }
 
   return (

@@ -5,21 +5,30 @@ import { act, create } from 'react-test-renderer';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 
 import { ApiError } from '../src/api/errors';
-import type { Ticket } from '../src/api/types';
+import type { NewOrderPayload, Ticket } from '../src/api/types';
+import type { Db } from '../src/db/types';
+import { withFallback } from '../src/sync/fallback';
+import { saveDetail } from '../src/sync/cache';
+import { enqueueOrder, listOutbox, markFailed, markSent } from '../src/sync/outbox';
+import { createFakePc } from './helpers/fakePc';
+import { createTestDb } from './helpers/testDb';
 
 const mockUseAuth = jest.fn();
+const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn() };
+const mockParams = jest.fn((): Record<string, string> => ({ id: '55' }));
 const mockQr = jest.fn();
 const mockCapture = jest.fn();
 const mockShare = jest.fn();
 jest.mock('../src/auth/AuthProvider', () => ({
   useAuth: () => mockUseAuth(),
+  useSync: () => ({ version: 0 }),
   errorText: (e: Error) => e.message,
 }));
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
   return {
-    useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
-    useLocalSearchParams: () => ({ id: '55' }),
+    useRouter: () => mockRouter,
+    useLocalSearchParams: () => mockParams(),
     useFocusEffect: (callback: () => void | (() => void)) => useEffect(callback, [callback]),
   };
 });
@@ -32,6 +41,7 @@ jest.mock('react-native-view-shot', () => ({ captureRef: (...args: unknown[]) =>
 jest.mock('expo-sharing', () => ({ shareAsync: (...args: unknown[]) => mockShare(...args) }));
 
 /* eslint-disable import/first */
+import ProvisionalScreen from '../app/ticket/provisional';
 import TicketScreen from '../app/ticket/[id]';
 /* eslint-enable import/first */
 
@@ -53,11 +63,19 @@ const TICKET: Ticket = {
   payments: [{ amount_minor: 30000, method: 'transfer', received_at: '2030-01-07T15:00:00Z' }],
 };
 
+let db: Db;
+
 function setup(issueTicket: (id: number) => Promise<Ticket>) {
   const api = { issueTicket };
   mockUseAuth.mockReturnValue({
     timezone: 'America/Monterrey',
-    request: (call: (c: unknown) => Promise<unknown>) => call(api),
+    user: { id: 1 },
+    db,
+    offline: false,
+    syncNow: jest.fn(),
+    can: () => true,
+    read: async (online: (c: unknown) => Promise<unknown>, cached: (d: Db, ctx: unknown) => Promise<unknown>) =>
+      (await withFallback(() => online(api), () => cached(db, { now: new Date(), today: '2026-12-10' }))).data,
   });
 }
 
@@ -65,17 +83,19 @@ const textOf = (n: ReactTestInstance) =>
   [n.props.children].flat(Infinity).filter((c) => typeof c === 'string' || typeof c === 'number').join('');
 const texts = (tree: ReactTestRenderer) => tree.root.findAllByType(Text).map(textOf).join(' | ');
 
-async function render() {
+async function render(screen = <TicketScreen />) {
   let tree!: ReactTestRenderer;
   await act(async () => {
-    tree = create(<TicketScreen />);
+    tree = create(screen);
   });
-  await act(async () => {});
+  for (let i = 0; i < 5; i += 1) await act(async () => {});
   return tree;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
+  mockParams.mockReturnValue({ id: '55' });
+  db = await createTestDb();
   mockQr.mockReturnValue(null);
 });
 
@@ -109,12 +129,64 @@ describe('Ticket con QR', () => {
     expect(mockShare).toHaveBeenCalledWith('file:///ticket.png', expect.objectContaining({ mimeType: 'image/png' }));
   });
 
-  it('sin conexión lo dice y no muestra un ticket viejo', async () => {
+  it('sin conexión y sin copia del pedido lo dice', async () => {
     setup(async () => {
       throw new ApiError('network', null, 'Sin conexión con la PC.');
     });
     const text = texts(await render());
     expect(text).toContain('Sin conexión con la PC.');
     expect(mockQr).not.toHaveBeenCalled();
+  });
+
+  it('sin conexión, con copia del pedido, da un comprobante provisional sin QR', async () => {
+    mockParams.mockReturnValue({ id: '7' });
+    await saveDetail(db, createFakePc().order(), new Date().toISOString());
+    setup(async () => {
+      throw new ApiError('network', null, 'Sin conexión con la PC.');
+    });
+    const text = texts(await render());
+    expect(text).toContain('COMPROBANTE PROVISIONAL');
+    expect(text).toContain('Folio NC-000007');
+    expect(text).toMatch(/Saldo pendiente \| \$600\.00/);
+    expect(text).not.toContain('Presenta tu código');
+    expect(mockQr).not.toHaveBeenCalled();
+  });
+});
+
+describe('Comprobante de un pedido que sigue en el celular', () => {
+  const KEY = 'nc-prueba-provisional-01';
+  const payload: NewOrderPayload = {
+    client: { id: null, name: 'Clienta Ficticia', phone: '8100000009', confirm_new: false },
+    items: [{ description: 'Bastilla', quantity: 1, unit_minor: 60000, catalog_id: null }],
+    garments: ['Prenda 1'], due_local: '2030-01-07T12:00', notes: '', schedule_reason: '', location_id: null,
+    payment: { kind: 'advance', method: 'transfer', amount_minor: 30000 }, request_key: KEY,
+  };
+  beforeEach(async () => {
+    mockParams.mockReturnValue({ key: KEY });
+    await enqueueOrder(db, 1, payload, 'Clienta Ficticia · $600.00', new Date().toISOString());
+    setup(async () => TICKET);
+  });
+
+  it('muestra los importes, sin folio ni QR', async () => {
+    const text = texts(await render(<ProvisionalScreen />));
+    expect(text).toContain('Folio por asignar');
+    expect(text).toContain('Transferencia $300.00');
+    expect(text).toMatch(/Saldo pendiente \| \$300\.00/);
+    expect(mockQr).not.toHaveBeenCalled();
+  });
+
+  it('cuando la PC ya lo tiene, manda al ticket con QR', async () => {
+    await markSent(db, (await listOutbox(db, 1))[0].id, 55, 'NC-000055', new Date().toISOString());
+    const text = texts(await render(<ProvisionalScreen />));
+    expect(text).toContain('NC-000055');
+    expect(text).toContain('Ver ticket con QR');
+    expect(text).not.toContain('Mandar por WhatsApp');
+  });
+
+  it('si la PC lo rechazó, ya no se puede mandar', async () => {
+    await markFailed(db, (await listOutbox(db, 1))[0].id, 'rejected', 'El total no es válido.', new Date().toISOString());
+    const text = texts(await render(<ProvisionalScreen />));
+    expect(text).toContain('El total no es válido.');
+    expect(text).not.toContain('Mandar por WhatsApp');
   });
 });

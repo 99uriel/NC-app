@@ -9,7 +9,7 @@ import type { NcUser, NewOrderPayload } from '../src/api/types';
 import type { Db } from '../src/db/types';
 import { CACHE_USER_KEY } from '../src/db/local';
 import { readLastUser, saveLastUser, saveServerUrl, writeMeta } from '../src/db/meta';
-import { enqueueOrder, sentOrderId } from '../src/sync/outbox';
+import { enqueueOrder, outboxItem } from '../src/sync/outbox';
 import { createTestDb } from './helpers/testDb';
 
 let mockDb: Db;
@@ -219,7 +219,7 @@ describe('sesión y sincronización', () => {
       await Promise.all(uploads);
     });
     expect(mockApi.createOrder).toHaveBeenCalledTimes(1);
-    expect(await sentOrderId(mockDb, 'nc-clave-tarde-0001')).toBe(5);
+    expect((await outboxItem(mockDb, 1, 'nc-clave-tarde-0001'))?.order_id).toBe(5);
     expect(sync).toMatchObject({ running: false, pending: 0 });
   });
 

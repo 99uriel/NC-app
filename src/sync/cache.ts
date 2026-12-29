@@ -105,6 +105,9 @@ export async function saveSummaries(db: Db, orders: OrderSummary[], nowIso: stri
 }
 
 export async function saveDetail(db: Db, order: OrderDetail, nowIso: string): Promise<void> {
+  // El detalle de la PC no trae el resumen de ubicaciones de las listas: sale de las prendas.
+  const placed = (order.garments ?? []).filter((g) => !g.delivered_at && g.code).map((g) => g.code);
+  const codes = order.locations ?? (placed.length ? [...new Set(placed)].join(',') : null);
   await db.transaction(async (tx) => {
     await tx.run(
       `INSERT INTO cache_orders (id, folio, state, due_local, due_at, created_at, name, name_normalized, phone,
@@ -117,7 +120,7 @@ export async function saveDetail(db: Db, order: OrderDetail, nowIso: string): Pr
          summary = COALESCE(excluded.summary, cache_orders.summary), locations = excluded.locations,
          detail = excluded.detail, detail_at = excluded.detail_at`,
       [order.id, order.folio, order.state, order.due_local, order.due_at, order.created_at, order.name,
-        normalizeName(order.name), order.phone ?? null, order.client_id, order.summary, order.locations,
+        normalizeName(order.name), order.phone ?? null, order.client_id, order.summary ?? null, codes,
         JSON.stringify(order), nowIso, nowIso],
     );
     if (order.client_id) {

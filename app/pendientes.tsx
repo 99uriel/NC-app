@@ -141,6 +141,11 @@ export default function PendientesScreen() {
                     <Text className="text-sm font-semibold text-cafe">Mandar ticket</Text>
                   </Pressable>
                 ) : null}
+                {item.status === 'pending' && can('tickets.issue') ? (
+                  <Pressable onPress={() => router.push(`/ticket/provisional?key=${item.request_key}`)} className="mt-2 self-start rounded-lg border border-cafe px-3 py-1.5">
+                    <Text className="text-sm font-semibold text-cafe">Comprobante provisional</Text>
+                  </Pressable>
+                ) : null}
                 {review ? (
                   <View className="mt-2 flex-row gap-3">
                     <Pressable onPress={() => void retryOne(item)} className="rounded-lg border border-cafe px-3 py-1.5">

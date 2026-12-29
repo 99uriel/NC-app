@@ -247,7 +247,7 @@ describe('Nuevo pedido', () => {
     expect(mockRouter.replace).toHaveBeenCalledWith('/ticket/55');
   });
 
-  it('si tocan dos veces y falla la conexión después de encolar, abre Pendientes una sola vez', async () => {
+  it('si tocan dos veces y falla la conexión después de encolar, abre el comprobante una sola vez', async () => {
     const refreshQueue = jest.fn().mockRejectedValue(new Error('No se pudo leer el conteo'));
     const syncNow = jest.fn().mockRejectedValue(new Error('No se pudo confirmar la respuesta'));
     setup({ refreshQueue, syncNow }, [...SALE, 'tickets.issue']);
@@ -262,10 +262,10 @@ describe('Nuevo pedido', () => {
     expect(await listOutbox(db, 1)).toHaveLength(1);
     expect(syncNow).toHaveBeenCalledTimes(1);
     expect(mockRouter.replace).toHaveBeenCalledTimes(1);
-    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
+    expect(mockRouter.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/ticket\/provisional\?key=nc-/));
   });
 
-  it('si ya está sin conexión, abre Pendientes antes de que termine el intento de sincronizar', async () => {
+  it('si ya está sin conexión, abre el comprobante antes de que termine el intento de sincronizar', async () => {
     const syncNow = jest.fn(() => new Promise<void>(() => {}));
     setup({ offline: true, syncNow }, [...SALE, 'tickets.issue']);
     const tree = await render(<NuevoPedidoScreen />);
@@ -273,7 +273,7 @@ describe('Nuevo pedido', () => {
     await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
     expect(syncNow).toHaveBeenCalledTimes(1);
-    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
+    expect(mockRouter.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/ticket\/provisional\?key=nc-/));
     expect(await listOutbox(db, 1)).toHaveLength(1);
   });
 
@@ -293,7 +293,7 @@ describe('Nuevo pedido', () => {
     expect(await listOutbox(db, 1)).toHaveLength(1);
   });
 
-  it('si la PC no responde en 3 segundos, no se queda esperando: va a Pendientes', async () => {
+  it('si la PC no responde en 3 segundos, no se queda esperando: da el comprobante provisional', async () => {
     const syncNow = jest.fn(() => new Promise<void>(() => {})); // la PC nunca contesta
     setup({ syncNow }, [...SALE, 'tickets.issue']);
     const tree = await render(<NuevoPedidoScreen />);
@@ -304,8 +304,21 @@ describe('Nuevo pedido', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 3200));
     });
-    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
+    expect(mockRouter.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/ticket\/provisional\?key=nc-/));
     expect((await listOutbox(db, 1))[0].status).toBe('pending'); // ya quedó guardado en el celular
+  });
+
+  it('si la PC lo rechaza no da comprobante: va a Pendientes', async () => {
+    const syncNow = jest.fn(async () => {
+      const [item] = await listOutbox(db, 1);
+      await markFailed(db, item.id, 'conflict', 'Ya hay un cliente con ese nombre o celular.', new Date().toISOString());
+    });
+    setup({ syncNow }, [...SALE, 'tickets.issue']);
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, '50 %');
+    await press(tree, 'Guardar pedido');
+    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
   });
 
   it('sin permiso de tickets va a Pendientes aunque ya se haya enviado', async () => {
@@ -479,6 +492,15 @@ describe('Pendientes por enviar', () => {
     expect((JSON.parse(item.payload) as NewOrderPayload).client.confirm_new).toBe(true);
     expect(item.request_key).not.toBe('nc-prueba-tres-0003');
     expect(state.syncNow).toHaveBeenCalledWith(false);
+  });
+
+  it('lo que falta enviar ofrece el comprobante provisional solo con permiso', async () => {
+    await queue('Clienta Uno', 'nc-prueba-uno-0001');
+    setup({}, ['tickets.issue']);
+    await press(await render(<PendientesScreen />), 'Comprobante provisional');
+    expect(mockRouter.push).toHaveBeenCalledWith('/ticket/provisional?key=nc-prueba-uno-0001');
+    setup({}, []);
+    expect(texts(await render(<PendientesScreen />))).not.toContain('Comprobante provisional');
   });
 
   it('lo ya enviado ofrece mandar el ticket solo con permiso', async () => {
