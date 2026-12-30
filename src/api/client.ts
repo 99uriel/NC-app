@@ -3,6 +3,7 @@ import type {
   Balances,
   ClientHit,
   ConfigData,
+  NewLocation,
   HomeData,
   NewOrderPayload,
   PaymentPayload,
@@ -214,6 +215,10 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     },
     async config(): Promise<ConfigData> {
       return (await request('GET', 'config')) as ConfigData;
+    },
+    // Da de alta un estante (requiere settings.manage). La PC rechaza códigos repetidos.
+    async addLocation(location: NewLocation): Promise<ConfigData> {
+      return (await post('locations', { ...location, active: true })) as ConfigData;
     },
     async searchClients(term: string): Promise<ClientHit[]> {
       return (await request('GET', `clients/search${queryString({ q: term })}`)) as ClientHit[];

@@ -327,6 +327,46 @@ describe('pantallas de la Fase 1', () => {
     expect(moveGarments).toHaveBeenCalledWith(12, 7, 1);
   });
 
+  describe('alta de estantes', () => {
+    const ADMIN = ['orders.read', 'locations.move', 'settings.manage'];
+    const empty = { locations: [], catalog: [], workers: [] };
+
+    it('Administración agrega un estante y queda a la vista para asignarlo', async () => {
+      mockParams.mockReturnValue({ id: '12' });
+      let saved: Awaited<ReturnType<NcClient['config']>> = empty;
+      const addLocation = jest.fn(async (spot: Parameters<NcClient['addLocation']>[0]) => (saved = { ...empty, locations: [{ id: 9, active: 1, ...spot }] }));
+      const moveGarments = jest.fn(async () => detail());
+      setup({ order: async () => detail(), config: async () => saved, addLocation, moveGarments }, ADMIN);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Agregar estante');
+      await act(async () => tree.root.findByType(TextInput).props.onChangeText(' a1 '));
+      await press(tree, 'Guardar estante');
+      expect(addLocation).toHaveBeenCalledWith({ code: 'Recibido A1', label: 'Recibido A1', kind: 'pending' });
+      await press(tree, 'A1');
+      expect(moveGarments).toHaveBeenCalledWith(12, 9, 1);
+    });
+
+    it('si la PC lo rechaza dice por qué y conserva lo escrito', async () => {
+      mockParams.mockReturnValue({ id: '12' });
+      const addLocation = async () => { throw new ApiError('conflict', 409, 'Ya existe una opción con ese código o nombre.'); };
+      setup({ order: async () => detail(), config: async () => empty, addLocation }, ADMIN);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Agregar estante');
+      await act(async () => tree.root.findByType(TextInput).props.onChangeText('A1'));
+      await press(tree, 'Guardar estante');
+      expect(texts(tree)).toContain('Ya existe una opción con ese código o nombre.');
+      expect(tree.root.findByType(TextInput).props.value).toBe('A1');
+    });
+
+    it('sin permiso no se ofrece y dice a quién pedirlo', async () => {
+      mockParams.mockReturnValue({ id: '12' });
+      setup({ order: async () => detail(), config: async () => empty }, ['orders.read', 'locations.move']);
+      const text = texts(await render(<PedidoScreen />));
+      expect(text).not.toContain('Agregar estante');
+      expect(text).toContain('Pide a Administración');
+    });
+  });
+
   describe('avance y entrega', () => {
     const WORKER = ['orders.read', 'services.complete', 'orders.change', 'locations.move', 'deliveries.confirm'];
     const config = async () => ({
