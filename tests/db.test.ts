@@ -9,10 +9,12 @@ import { join } from 'node:path';
 import { openDatabase } from '../src/db';
 
 const mockFolder = mkdtempSync(join(tmpdir(), 'nc-db-'));
+const mockOpen: { close(): void }[] = [];
 jest.mock('expo-sqlite', () => ({
   openDatabaseAsync: async (name: string) => {
     const { DatabaseSync } = jest.requireActual('node:sqlite');
     const raw = new DatabaseSync(jest.requireActual('node:path').join(mockFolder, name));
+    mockOpen.push(raw);
     const params = (values: unknown[] = []) => values as never[];
     const api = {
       execAsync: async (sql: string) => raw.exec(sql),
@@ -38,7 +40,11 @@ jest.mock('expo-sqlite', () => ({
   },
 }));
 
-afterAll(() => rmSync(mockFolder, { recursive: true, force: true }));
+// Windows no deja borrar el archivo con la base abierta.
+afterAll(() => {
+  for (const raw of mockOpen) raw.close();
+  rmSync(mockFolder, { recursive: true, force: true });
+});
 
 it('abre en WAL sin perder la confirmación en disco y conserva lo guardado durante una transacción fallida', async () => {
   const db = await openDatabase('prueba.db');
