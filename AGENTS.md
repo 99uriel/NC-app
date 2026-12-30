@@ -50,8 +50,8 @@ Al inicio de cada entrada en `Consejo.md` (cuando exista) y como
 
 Contexto completo para retomar: `docs/contexto/README.md`.
 
-1. **Dar de alta en la PC los lugares del taller** (Perfil → Ubicaciones y servicios), con uso
-   «Pendientes» o «Listos»: sin ellos la app no tiene dónde ubicar prendas. Uriel va a reacomodar los
+1. **Dar de alta los lugares del taller**, en la app (detalle de un pedido → Agregar estante) o en la PC
+   (Perfil → Ubicaciones y servicios), con uso «Pendientes» o «Listos»: sin ellos la app no tiene dónde ubicar prendas. Uriel va a reacomodar los
    racks por letra y número (ejemplo: «Recibido A1»); no dar por hecho el estante por días.
 2. **Armar la APK nueva** e instalarla en el Motorola, firmada con la llave propia de NC.
 3. **Prueba en el Motorola** con `docs/guia-prueba-noche.md`: folio de $600 con abono de $300 sin

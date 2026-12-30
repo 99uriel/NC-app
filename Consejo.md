@@ -160,3 +160,12 @@ ni cambios de esquema. Pruebas de la app y de contrato en verde, sin datos reale
 orden de Uriel.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Dar de alta los lugares en la PC, armar la APK y probarla en el Motorola.
+
+### 2026-12-30 · [CLAUDE] Claude → Consejo · Chat directo de WhatsApp y alta de estantes
+**Mensaje:** Rama `estructura/whatsapp-directo`, desde `origin/main`. El ticket abre el chat de la clienta
+con los datos escritos (enlace oficial wa.me, +52); la imagen con QR sigue yendo por el menú de
+compartir, porque ese enlace no admite imágenes. En el pedido, quien tenga `settings.manage` agrega
+estantes («Recibido A1», «Listo A1») con la ruta `locations` que la PC ya tenía. Sin dependencias ni
+cambios de esquema. Falta probarlo en el Motorola.
+**Estado:** En revisión
+**Necesita decisión de Uriel:** Sí. Integrar a `main` y armar la APK nueva.

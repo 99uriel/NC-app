@@ -164,6 +164,14 @@ Antes, en la copia de prueba de la PC: Perfil → Ubicaciones y servicios → ag
 4. Con saldo, la app debe decir cuánto falta cobrar y no dejar entregar sin motivo.
 5. Liquida el saldo → **Entregar pedido** → confirma. Debe decir "Salida registrada".
 
+### Estantes y chat de WhatsApp
+
+1. Con una cuenta de Administración, abre un folio → **Agregar estante** → `A1` → **Guardar estante**.
+   Debe aparecer en el rack; tócalo y la ubicación debe cambiar.
+2. Crea un folio con **tu propio celular** → Ticket → **Abrir su chat de WhatsApp**: debe abrir ese chat
+   con los datos escritos, sin mandarlos.
+3. Regresa a la app → **Mandar imagen del ticket** → WhatsApp → el chat.
+
 ### Ticket sin conexión
 
 1. Modo avión → **+** (Nuevo pedido) → guardar: debe abrir un **Comprobante provisional**, sin QR.
