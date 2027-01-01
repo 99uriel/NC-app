@@ -50,11 +50,10 @@ Te dice en verde lo que está listo y en rojo lo que falta y cómo resolverlo.
 ## 2. Copia de prueba de Office 8-Bit (la base real no se toca)
 
 1. **Cierra** Office 8-Bit si está abierto.
-2. Copia la carpeta de office-8-bit **sin** `Datos NC` (ahí vive la base real):
+2. Baja una copia limpia de GitHub. No copies tu carpeta: llevaría datos y configuración reales.
    ```
-   robocopy "CARPETA-DE-OFFICE-8-BIT" "D:\NC-prueba\office-8-bit" /E /XD "Datos NC" .git
+   git clone https://github.com/99uriel/office-8-bit.git "D:\NC-prueba\office-8-bit"
    ```
-   Cambia `CARPETA-DE-OFFICE-8-BIT` por la ruta donde la tienes.
 3. Comprueba que **no** exista `D:\NC-prueba\office-8-bit\Datos NC`.
 
 Desde aquí, todo el servidor de prueba corre en `D:\NC-prueba\office-8-bit`.
@@ -99,14 +98,17 @@ Cierra el servidor de la ventana A con `Ctrl + C`.
 
 ## 5. Servidor de prueba con HTTPS
 
+**El puerto de la prueba es 8444, nunca 8443.** 8443 es el de la oficina real: el celular reconoce cada PC
+por su dirección completa, y con la misma dirección no puede distinguir la copia de la real.
+
 Ventana A:
 
 ```
 cd D:\NC-prueba\office-8-bit
-python server.py --nc-origen 'https://192.168.1.50:8443' --nc-ip '192.168.1.50' --nc-cert 'D:\NC-certificados\servidor.pem' --nc-clave 'D:\NC-certificados\servidor-clave.pem'
+python server.py --nc-origen 'https://192.168.1.50:8444' --nc-ip '192.168.1.50' --nc-cert 'D:\NC-certificados\servidor.pem' --nc-clave 'D:\NC-certificados\servidor-clave.pem'
 ```
 
-- Debe decir `Tablero Nancy Couture disponible en https://192.168.1.50:8443`.
+- Debe decir `Tablero Nancy Couture disponible en https://192.168.1.50:8444`.
 - Si Windows pregunta por el firewall: permite **solo "Redes privadas"**. No marques "públicas".
 - Con HTTPS la PC ya no deja crear la primera cuenta por la red: por eso se creó en el paso 3.
 
@@ -139,7 +141,10 @@ La primera vez tarda (baja herramientas). Al terminar, la app se abre sola en el
 
 ## 7. Pruebas en el Motorola (celular en el mismo wifi que ROCKET)
 
-1. Dirección de la PC: `https://192.168.1.50:8443`. Usuario `admin-prueba`, contraseña
+Solo con una APK armada después del 29 dic 2026 (la que guarda un archivo por PC). Con una anterior, un
+pedido real sin subir podría irse a la copia. Sincroniza y cierra sesión antes de cambiar de dirección.
+
+1. Dirección de la PC: `https://192.168.1.50:8444`. Usuario `admin-prueba`, contraseña
    `contraseña-ficticia-123`.
 2. **Bloqueo:** al abrir y al volver a la app pide huella, patrón o PIN.
 
@@ -201,6 +206,7 @@ que indica `docs/certificado-nc.md` y, al terminar, **regresa** al certificado c
 ## 9. Al terminar
 
 - Cierra el servidor de prueba. Abre Office 8-Bit como siempre (el real no se tocó).
+- En el celular cierra sesión y entra otra vez con la dirección real (puerto 8443).
 - `D:\NC-prueba` se puede borrar cuando Claude haya revisado los resultados.
 - Mándale a Claude: el resultado de cada paso (bien / mal) y el texto de cualquier error.
 

@@ -36,5 +36,4 @@ export async function openDatabase(name: string = DB_NAME): Promise<Db> {
   return db;
 }
 
-export { readServerUrl, saveServerUrl } from './meta';
 export type { Db } from './types';

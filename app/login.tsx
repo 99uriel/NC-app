@@ -3,11 +3,12 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { Text } from '../src/components/Text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { confirmServerChange } from '../src/auth/confirmServerChange';
 import { errorText, useAuth } from '../src/auth/AuthProvider';
 import { colors } from '../src/theme/colors';
 
 export default function LoginScreen() {
-  const { status, serverUrl, startupError, lastUserName, login, loginOffline } = useAuth();
+  const { status, db, serverUrl, startupError, lastUserName, login, loginOffline } = useAuth();
   const [address, setAddress] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -31,6 +32,7 @@ export default function LoginScreen() {
     setBusy(true);
     setError(null);
     try {
+      if (!(await confirmServerChange(db, serverUrl, shownAddress))) return;
       await login(shownAddress, username, password);
     } catch (e) {
       setError(errorText(e));

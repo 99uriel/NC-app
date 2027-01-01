@@ -53,7 +53,8 @@ Contexto completo para retomar: `docs/contexto/README.md`.
 1. **Dar de alta en la PC los lugares del taller** (Perfil → Ubicaciones y servicios), con uso
    «Pendientes» o «Listos»: sin ellos la app no tiene dónde ubicar prendas. Uriel va a reacomodar los
    racks por letra y número (ejemplo: «Recibido A1»); no dar por hecho el estante por días.
-2. **Armar la APK nueva** e instalarla en el Motorola, firmada con la llave propia de NC.
+2. **Armar otra APK** e instalarla encima: la del 29 dic 2026 todavía no guarda un archivo por PC
+   (`src/db/servers.ts`). Hasta entonces, no conectar a una copia de prueba un celular con datos reales.
 3. **Prueba en el Motorola** con `docs/guia-prueba-noche.md`: folio de $600 con abono de $300 sin
    duplicar, comprobante sin conexión y pedido completo de recepción a entrega. Hasta que Uriel la
    revise: nada de datos reales.

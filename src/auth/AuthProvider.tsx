@@ -6,10 +6,12 @@ import { createClient } from '../api/client';
 import type { NcClient, NcUser } from '../api/client';
 import { ApiError, messageForUser } from '../api/errors';
 import { normalizeServerUrl, ServerUrlError } from '../config/serverUrl';
-import { openDatabase, readServerUrl, saveServerUrl } from '../db';
+import { openDatabase } from '../db';
 import type { Db } from '../db';
 import { LAST_USER_KEY } from '../db/local';
 import { deleteMeta, readCacheUser, readLastSync, readLastUser, saveLastUser } from '../db/meta';
+import { openServers } from '../db/servers';
+import type { ServerStore } from '../db/servers';
 import { dayInZone } from '../format';
 import type { CacheContext } from '../sync/cache';
 import { queueReport, syncAll } from '../sync/engine';
@@ -72,7 +74,9 @@ const OFFLINE_RESUME_MS = 2_500;
 export function errorText(error: unknown): string {
   if (error instanceof ServerUrlError) return error.message;
   if (error instanceof ApiError) return messageForUser(error);
-  return 'Ocurrió un error inesperado.';
+  // Con la causa a la vista, una captura de pantalla basta para saber qué falló.
+  const detail = error instanceof Error ? error.message.trim().slice(0, 200) : '';
+  return detail ? `Ocurrió un error inesperado. Detalle: ${detail}` : 'Ocurrió un error inesperado.';
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -86,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<Db | null>(null);
   const [lastUser, setLastUser] = useState<LastUser | null>(null);
   const [sync, setSync] = useState<SyncInfo>({ running: false, pending: 0, needsReview: 0, tickets: 0, lastSync: null, error: null, version: 0 });
+  const servers = useRef<ServerStore | null>(null);
   const client = useRef<NcClient | null>(null);
   const verifiedClient = useRef<NcClient | null>(null);
   const connectionOffline = useRef(false);
@@ -104,8 +109,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOffline(value);
   }, []);
 
-  const enter = useCallback((c: NcClient, u: NcUser, tz: string | null, today: string | null, noNetwork: boolean) => {
+  const enter = useCallback((c: NcClient, d: Db | null, u: NcUser, tz: string | null, today: string | null, noNetwork: boolean) => {
     client.current = c;
+    // Cliente y archivo cambian juntos: nada de una PC puede salir con el cliente de otra.
+    live.current = { db: d, user: u, pending: 0 };
+    setDb(d);
     verifiedClient.current = noNetwork ? null : c;
     setUser(u);
     setTimezone(tz);
@@ -133,8 +141,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
     (async () => {
       try {
-        const opened = await openDatabase();
-        const [saved, last] = await Promise.all([readServerUrl(opened), readLastUser<LastUser>(opened)]);
+        const store = await openServers(openDatabase);
+        const saved = store.saved;
+        servers.current = store;
+        const opened = saved ? await store.dbFor(saved) : store.main;
+        const last = await readLastUser<LastUser>(opened);
         if (!active) return;
         setDb(opened);
         setServerUrl(saved);
@@ -148,12 +159,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (!active) return;
             await remember(opened, session.user, session.timezone);
             if (!active) return;
-            enter(c, session.user, session.timezone, session.day, false);
+            enter(c, opened, session.user, session.timezone, session.day, false);
             return;
           } catch (error) {
             // Sin conexión y con un usuario guardado: se abre con la copia local.
             if (active && isOffline(error) && last?.user) {
-              enter(c, last.user, last.timezone, null, true);
+              enter(c, opened, last.user, last.timezone, null, true);
               return;
             }
           }
@@ -175,19 +186,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const url = normalizeServerUrl(address);
       const c = createClient({ baseUrl: url });
       const session = await c.login(username.trim(), password);
-      if (db) await saveServerUrl(db, url);
-      await remember(db, session.user, session.timezone);
+      const store = servers.current;
+      const own = store ? await store.dbFor(url) : null;
+      await remember(own, session.user, session.timezone);
+      await store?.choose(url);
       setServerUrl(url);
-      enter(c, session.user, session.timezone, session.day, false);
+      enter(c, own, session.user, session.timezone, session.day, false);
     },
-    [db, enter, remember],
+    [enter, remember],
   );
 
   // Sin contraseña: solo abre la copia local. La PC pide la sesión real al sincronizar.
   const loginOffline = useCallback(() => {
     if (!lastUser || !serverUrl) return;
-    enter(createClient({ baseUrl: serverUrl }), lastUser.user, lastUser.timezone, null, true);
-  }, [enter, lastUser, serverUrl]);
+    enter(createClient({ baseUrl: serverUrl }), db, lastUser.user, lastUser.timezone, null, true);
+  }, [db, enter, lastUser, serverUrl]);
 
   const logout = useCallback(async () => {
     const c = client.current;
