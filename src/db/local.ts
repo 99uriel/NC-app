@@ -66,6 +66,8 @@ CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status, id);
 `;
 
 export const SERVER_URL_KEY = 'server_url';
+// PC dueña del archivo principal (ver servers.ts).
+export const MAIN_SERVER_KEY = 'main_server';
 export const LAST_USER_KEY = 'last_user';
 export const CACHE_USER_KEY = 'cache_user_id';
 export const LAST_SYNC_KEY = 'last_sync_at';

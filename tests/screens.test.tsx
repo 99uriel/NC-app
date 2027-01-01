@@ -1,10 +1,13 @@
 import React from 'react';
-import { Text, TextInput } from 'react-native';
+import { Alert, Text, TextInput } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 
 import type { NcClient } from '../src/api/client';
+import { ApiError } from '../src/api/errors';
 import type { OrderDetail, OrderSummary } from '../src/api/types';
+import { clearPending, savePending } from '../src/sync/payments';
+import { createTestDb } from './helpers/testDb';
 
 const mockUseAuth = jest.fn();
 const mockParams = jest.fn(() => ({}));
@@ -146,6 +149,9 @@ describe('pantallas de la Fase 1', () => {
     more: false,
   }));
 
+  const account = (tree: ReactTestRenderer) =>
+    tree.root.findAll((n) => n.props.accessibilityLabel === 'Tu cuenta' && typeof n.props.onPress === 'function')[0];
+
   it('Inicio muestra saludo, día y contadores', async () => {
     setup({ home: inicioHome, orders: inicioOrders });
     const text = texts(await render(<InicioScreen />));
@@ -175,20 +181,32 @@ describe('pantallas de la Fase 1', () => {
   });
 
   it('Inicio abre la cuenta desde su botón, que dice lo que falta por enviar', async () => {
-    setup({ home: inicioHome, orders: inicioOrders }, ['orders.read', 'orders.create', 'orders.schedule', 'prices.authorize']);
+    setup({ home: inicioHome, orders: inicioOrders });
     mockUseAuth.mockReturnValue({ ...mockUseAuth(), sync: { running: false, pending: 2, needsReview: 0, lastSync: null, error: null, version: 0 } });
     const tree = await render(<InicioScreen />);
     expect(texts(tree)).toContain('2 por enviar');
-    const account = tree.root.findAll((n) => n.props.accessibilityLabel === 'Tu cuenta' && typeof n.props.onPress === 'function')[0];
-    await act(async () => account.props.onPress());
+    await act(async () => account(tree).props.onPress());
     expect(mockRouter.push).toHaveBeenCalledWith('/cuenta');
-    await press(tree, 'Nuevo pedido');
-    expect(mockRouter.push).toHaveBeenCalledWith('/nuevo-pedido');
+  });
+
+  it('Inicio avisa lo que la PC rechazó, los tickets por mandar y la meta de la semana', async () => {
+    const salesWeek = async () => ({ from: '2026-12-07', to: '2026-12-13', new_orders: 1, contracted_minor: 90000, received_minor: 0, expense_minor: 0, profit_minor: 0, goal_minor: 120000, days: [] });
+    setup({ home: inicioHome, orders: inicioOrders, salesWeek }, ['orders.read', 'sales.read', 'tickets.issue']);
+    mockUseAuth.mockReturnValue({ ...mockUseAuth(), sync: { running: false, pending: 2, needsReview: 1, tickets: 1, lastSync: null, error: null, version: 0 } });
+    const text = texts(await render(<InicioScreen />));
+    expect(text).toContain('1 por revisar');
+    expect(text).not.toContain('Al día');
+    expect(text).toContain('Falta mandar 1 ticket con QR');
+    expect(text).toContain('Meta de la semana | 75 %');
   });
 
   it('Inicio sin permiso de pedidos no los ofrece', async () => {
     setup({ home: async () => ({ metrics: { pending: 0, today: 0, tomorrow: 0, overdue: 0, ready: 0, late: 0 }, day: '2026-12-09', timezone: 'x' }), orders: inicioOrders }, []);
-    const text = texts(await render(<InicioScreen />));
+    const tree = await render(<InicioScreen />);
+    const text = texts(tree);
+    // La cuenta (y cerrar sesión) siempre se alcanza desde la esquina.
+    await act(async () => account(tree).props.onPress());
+    expect(mockRouter.push).toHaveBeenCalledWith('/cuenta');
     expect(text).toContain('no tiene pedidos para consultar');
     expect(text).not.toContain('Entregas de hoy');
     expect(text).not.toContain('Hoy, por hora');
@@ -379,12 +397,192 @@ describe('pantallas de la Fase 1', () => {
     }));
     setup({ order: async () => unplaced, config, moveGarments }, ['orders.read', 'locations.move']);
     const tree = await render(<PedidoScreen />);
+    // Las ubicaciones están a la vista, sin abrir nada antes.
     expect(texts(tree)).toContain('Sin asignar');
-    expect(config).not.toHaveBeenCalled();
-    await press(tree, 'Asignar');
-    expect(config).toHaveBeenCalledTimes(1);
+    expect(texts(tree)).toContain('Rack Recibido');
+    expect(texts(tree)).not.toContain('Rack de pedidos listos');
     await press(tree, 'Mesa de práctica');
     expect(moveGarments).toHaveBeenCalledWith(12, 7, 1);
+  });
+
+  describe('alta de estantes', () => {
+    const ADMIN = ['orders.read', 'locations.move', 'settings.manage'];
+    const empty = { locations: [], catalog: [], workers: [] };
+
+    it('Administración agrega un estante y queda a la vista para asignarlo', async () => {
+      mockParams.mockReturnValue({ id: '12' });
+      let saved: Awaited<ReturnType<NcClient['config']>> = empty;
+      const addLocation = jest.fn(async (spot: Parameters<NcClient['addLocation']>[0]) => (saved = { ...empty, locations: [{ id: 9, active: 1, ...spot }] }));
+      const moveGarments = jest.fn(async () => detail());
+      setup({ order: async () => detail(), config: async () => saved, addLocation, moveGarments }, ADMIN);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Agregar estante');
+      await act(async () => tree.root.findByType(TextInput).props.onChangeText(' a1 '));
+      await press(tree, 'Guardar estante');
+      expect(addLocation).toHaveBeenCalledWith({ code: 'Recibido A1', label: 'Recibido A1', kind: 'pending' });
+      await press(tree, 'A1');
+      expect(moveGarments).toHaveBeenCalledWith(12, 9, 1);
+    });
+
+    it('si la PC lo rechaza dice por qué y conserva lo escrito', async () => {
+      mockParams.mockReturnValue({ id: '12' });
+      const addLocation = async () => { throw new ApiError('conflict', 409, 'Ya existe una opción con ese código o nombre.'); };
+      setup({ order: async () => detail(), config: async () => empty, addLocation }, ADMIN);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Agregar estante');
+      await act(async () => tree.root.findByType(TextInput).props.onChangeText('A1'));
+      await press(tree, 'Guardar estante');
+      expect(texts(tree)).toContain('Ya existe una opción con ese código o nombre.');
+      expect(tree.root.findByType(TextInput).props.value).toBe('A1');
+    });
+
+    it('sin permiso no se ofrece y dice a quién pedirlo', async () => {
+      mockParams.mockReturnValue({ id: '12' });
+      setup({ order: async () => detail(), config: async () => empty }, ['orders.read', 'locations.move']);
+      const text = texts(await render(<PedidoScreen />));
+      expect(text).not.toContain('Agregar estante');
+      expect(text).toContain('Pide a Administración');
+    });
+  });
+
+  describe('avance y entrega', () => {
+    const WORKER = ['orders.read', 'services.complete', 'orders.change', 'locations.move', 'deliveries.confirm'];
+    const config = async () => ({
+      locations: [
+        { id: 1, code: 'DEMO-01', label: 'Lunes', kind: 'pending' as const, active: 1 },
+        { id: 9, code: 'DEMO-09', label: 'Listos 1', kind: 'ready' as const, active: 1 },
+      ],
+      catalog: [],
+      workers: [],
+    });
+    const finished = detail().units.map((u) => ({ ...u, completed_at: '2026-12-09T10:00' }));
+    beforeEach(() => mockParams.mockReturnValue({ id: '12' }));
+    afterEach(() => jest.restoreAllMocks());
+
+    it('Marcar terminado avisa a la PC y la revisión aparece con lo que ella contestó', async () => {
+      const after = detail({ version: 2, units: finished });
+      const order = jest.fn(async () => detail());
+      const changeUnit = jest.fn(async () => { order.mockResolvedValue(after); return after; });
+      const approveReview = jest.fn(async () => detail({ version: 3, state: 'review', units: finished }));
+      setup({ order, config, changeUnit, approveReview }, WORKER);
+      const tree = await render(<PedidoScreen />);
+      expect(texts(tree)).not.toContain('Aprobar revisión');
+      await press(tree, 'Marcar terminado');
+      expect(changeUnit).toHaveBeenCalledWith(12, 2, 'complete', 1);
+      expect(texts(tree)).not.toContain('Marcar terminado');
+      await press(tree, 'Aprobar revisión');
+      expect(approveReview).toHaveBeenCalledWith(12, 2); // versión nueva, no la del inicio
+      expect(texts(tree)).toContain('Marcar listo donde está');
+    });
+
+    it('con la revisión hecha, tocar el rack deja listo el pedido; el estante solo lo mueve', async () => {
+      const markReady = jest.fn(async () => detail({ state: 'ready', version: 2, units: finished }));
+      const moveGarments = jest.fn(async () => detail({ state: 'review', units: finished }));
+      setup({ order: async () => detail({ state: 'review', units: finished }), config, markReady, moveGarments }, WORKER);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Lunes'); // ya está ahí: no manda nada
+      expect(moveGarments).not.toHaveBeenCalled();
+      await press(tree, 'Listos 1');
+      expect(markReady).toHaveBeenCalledWith(12, 9, 1);
+      expect(moveGarments).not.toHaveBeenCalled();
+    });
+
+    it('antes de la revisión, tocar el rack solo mueve las prendas', async () => {
+      const markReady = jest.fn();
+      const moveGarments = jest.fn(async () => detail({ version: 2 }));
+      setup({ order: async () => detail(), config, markReady, moveGarments }, WORKER);
+      await press(await render(<PedidoScreen />), 'Listos 1');
+      expect(moveGarments).toHaveBeenCalledWith(12, 9, 1);
+      expect(markReady).not.toHaveBeenCalled();
+    });
+
+    it('con un cobro por confirmar no cambia el pedido, para que la PC no rechace el cobro', async () => {
+      const db = await createTestDb();
+      const payment = {
+        userId: 1, orderId: 12, folio: 'NC-000012',
+        payload: { kind: 'partial' as const, method: 'cash' as const, amount_minor: 1000, reference: '', version: 1, request_key: 'nc-prueba-espera-0001' },
+      };
+      await savePending(db, payment);
+      const changeUnit = jest.fn(async () => detail({ version: 2 }));
+      setup({ order: async () => detail(), config, changeUnit }, WORKER);
+      mockUseAuth.mockReturnValue({ ...mockUseAuth(), db });
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Marcar terminado');
+      expect(changeUnit).not.toHaveBeenCalled();
+      expect(texts(tree)).toContain('Hay un cobro de este pedido por confirmar');
+      await clearPending(db, 12, payment);
+      await press(tree, 'Marcar terminado');
+      expect(changeUnit).toHaveBeenCalledTimes(1);
+    });
+
+    it('dos toques seguidos mandan un solo cambio', async () => {
+      const changeUnit = jest.fn(async () => detail({ version: 2 }));
+      setup({ order: async () => detail(), config, changeUnit }, WORKER);
+      const tree = await render(<PedidoScreen />);
+      let node: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Marcar terminado') ?? null;
+      while (node && typeof node.props.onPress !== 'function') node = node.parent;
+      const tap = node?.props.onPress as () => void;
+      await act(async () => { tap(); tap(); });
+      expect(changeUnit).toHaveBeenCalledTimes(1);
+    });
+
+    it('entrega solo tras confirmar, y con saldo dice qué falta', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const deliver = jest.fn(async () => detail({ state: 'delivered', version: 2, units: finished, balance_minor: 0 }));
+      setup({ order: async () => detail({ state: 'ready', units: finished, balance_minor: 0 }), config, deliver }, WORKER);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Entregar pedido');
+      expect(deliver).not.toHaveBeenCalled();
+      await act(async () => alert.mock.calls[0][2]?.[1]?.onPress?.());
+      expect(deliver).toHaveBeenCalledWith(12, 1, '');
+      expect(texts(tree)).toContain('Salida registrada');
+
+      setup({ order: async () => detail({ state: 'ready', units: finished }), config, deliver }, WORKER);
+      const text = texts(await render(<PedidoScreen />));
+      expect(text).toContain('Para entregar falta cobrar $225.00.');
+      expect(text).not.toContain('Entregar pedido');
+      expect(text).not.toContain('Entregar con excepción');
+    });
+
+    it('la excepción pide motivo y lo manda', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const deliver = jest.fn(async () => detail({ state: 'delivered', version: 2 }));
+      setup({ order: async () => detail({ state: 'ready', units: finished }), config, deliver }, [...WORKER, 'deliveries.override']);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Entregar con excepción');
+      await act(async () => tree.root.findByType(TextInput).props.onChangeText(' Paga mañana '));
+      await press(tree, 'Autorizar entrega');
+      await act(async () => alert.mock.calls[0][2]?.[1]?.onPress?.());
+      expect(deliver).toHaveBeenCalledWith(12, 1, 'Paga mañana');
+    });
+
+    it('si otra persona lo cambió antes, muestra lo que dijo la PC y vuelve a leer el pedido', async () => {
+      const order = jest.fn(async () => detail());
+      const changeUnit = jest.fn(async () => { throw new ApiError('conflict', 409, 'El pedido cambió. Abre su versión actual antes de continuar.'); });
+      setup({ order, config, changeUnit }, WORKER);
+      const tree = await render(<PedidoScreen />);
+      await press(tree, 'Marcar terminado');
+      expect(texts(tree)).toContain('El pedido cambió.');
+      expect(order).toHaveBeenCalledTimes(2);
+    });
+
+    it('sin conexión los cambios quedan apagados y lo explica', async () => {
+      setup({ order: async () => detail(), config }, WORKER);
+      mockUseAuth.mockReturnValue({ ...mockUseAuth(), offline: true });
+      const tree = await render(<PedidoScreen />);
+      expect(texts(tree)).toContain('Sin conexión con la PC');
+      const off = tree.root.findAll((n) => n.props.accessibilityLabel?.startsWith?.('Marcar terminado') && typeof n.props.onPress === 'function');
+      expect(off.length).toBeGreaterThan(0);
+      expect(off.every((n) => n.props.disabled)).toBe(true);
+    });
+
+    it('quien solo consulta no ve botones para cambiar el pedido', async () => {
+      setup({ order: async () => detail({ state: 'ready', units: finished, balance_minor: 0 }), config });
+      const text = texts(await render(<PedidoScreen />));
+      for (const label of ['Marcar terminado', 'Reabrir', 'Aprobar revisión', 'Marcar listo', 'Entregar pedido', 'Mover de lugar']) {
+        expect(text).not.toContain(label);
+      }
+    });
   });
 
   it('Detalle sin permiso de ubicaciones no ofrece cambiarla', async () => {

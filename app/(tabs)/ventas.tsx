@@ -1,123 +1,214 @@
 import { useRouter } from 'expo-router';
+import type { LucideIcon } from 'lucide-react-native';
 import Banknote from 'lucide-react-native/icons/banknote';
+import ChevronLeft from 'lucide-react-native/icons/chevron-left';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import Receipt from 'lucide-react-native/icons/receipt';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { Text } from '../../src/components/Text';
 
+import type { Balances, SalesPeriod } from '../../src/api/types';
 import { useAuth } from '../../src/auth/AuthProvider';
-import { Card, ErrorBox, lift, Loading, Screen } from '../../src/components/ui';
-import { longDay, money } from '../../src/format';
+import { GoalBar } from '../../src/components/GoalCard';
+import { Card, ErrorBox, lift, Loading, Screen, ScreenHeader, Seam } from '../../src/components/ui';
+import { addDays, dayInZone, dueCaption, longDay, money, weekStart, WEEKDAYS_INITIAL } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
+import { weekGoal } from '../../src/orders/goal';
 import { unpaidRows } from '../../src/orders/filters';
 import { unpaidFromCache } from '../../src/sync/cache';
 import { colors } from '../../src/theme/colors';
 
-// Sección Caja: lo que falta cobrar, corte de caja y gastos.
+const BAR_HEIGHT = 96;
+const TOP_UNPAID = 4;
+
+const orders = (count: number) => `${count} ${count === 1 ? 'pedido' : 'pedidos'}`;
+// "2026-12-29" → "29 dic"
+const shortDay = (day: string) => dueCaption(`${day}T12:00`).split(' · ')[0];
+
+function Tile({ icon: Icon, title, detail, onPress }: { icon: LucideIcon; title: string; detail: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" className="flex-1 rounded-[26px] bg-papel p-4 active:opacity-80" style={lift}>
+      <View className="h-10 w-10 items-center justify-center rounded-full bg-crema">
+        <Icon color={colors.cafe} size={20} strokeWidth={1.75} />
+      </View>
+      <Text className="mt-3 text-[15px] font-semibold text-cafe">{title}</Text>
+      <Text className="mt-0.5 text-[13px] text-cafe/70">{detail}</Text>
+    </Pressable>
+  );
+}
+
+// Lo vendido cada día de la semana. Tocar una barra dice cuánto fue ese día.
+function WeekSales({ sales, start, today, onWeek }: { sales: SalesPeriod | null; start: string; today: string; onWeek: (start: string) => void }) {
+  const current = weekStart(today) === start;
+  const [picked, setPicked] = useState(current ? today : start);
+  const days = useMemo(() => {
+    const known = new Map(sales?.days.map((d) => [d.day, d]));
+    return Array.from({ length: 7 }, (_, i) => {
+      const day = addDays(start, i);
+      return { day, sold: known.get(day)?.contracted_minor ?? 0, count: known.get(day)?.new_orders ?? 0 };
+    });
+  }, [sales, start]);
+  const top = Math.max(1, ...days.map((d) => d.sold));
+  const goal = weekGoal(sales);
+  const chosen = days.find((d) => d.day === picked) ?? days[0];
+
+  return (
+    <View className="rounded-[30px] bg-cafe p-5" style={lift}>
+      <View className="flex-row items-center justify-between">
+        <Text className="text-[11px] font-semibold uppercase tracking-[2px] text-dorado">{current ? 'Vendido esta semana' : 'Vendido en la semana'}</Text>
+        <View className="-mr-2 flex-row">
+          <Pressable onPress={() => onWeek(addDays(start, -7))} accessibilityRole="button" accessibilityLabel="Semana anterior" className="h-11 w-11 items-center justify-center active:opacity-60">
+            <ChevronLeft color={colors.marfil} size={20} strokeWidth={2} />
+          </Pressable>
+          <Pressable onPress={() => onWeek(addDays(start, 7))} disabled={current} accessibilityRole="button" accessibilityLabel="Semana siguiente" className={`h-11 w-11 items-center justify-center active:opacity-60 ${current ? 'opacity-30' : ''}`}>
+            <ChevronRight color={colors.marfil} size={20} strokeWidth={2} />
+          </Pressable>
+        </View>
+      </View>
+      {sales ? (
+        <>
+          <Text className="font-serif text-[42px] leading-[46px] text-marfil">{money(sales.contracted_minor)}</Text>
+          <Text className="mt-0.5 text-sm text-marfil/75">{orders(sales.new_orders)} · {shortDay(start)} al {shortDay(addDays(start, 6))}</Text>
+          {goal ? (
+            <View className="mt-3">
+              <GoalBar percent={goal.percent} done={goal.done} dark />
+              <View className="mt-1.5 flex-row justify-between">
+                <Text className="text-xs font-semibold text-dorado">{goal.done ? goal.cheer : `Faltan ${money(goal.missing)}`}</Text>
+                <Text className="text-xs text-marfil/75">{goal.percent} % de {money(goal.goal)}</Text>
+              </View>
+            </View>
+          ) : null}
+          <View className="mt-4 flex-row">
+            {days.map((d, i) => {
+              const active = d.day === chosen.day;
+              return (
+                <Pressable
+                  key={d.day}
+                  onPress={() => setPicked(d.day)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${longDay(d.day)}: ${money(d.sold)}, ${orders(d.count)}`}
+                  accessibilityState={{ selected: active }}
+                  className="flex-1 items-center">
+                  <View className="w-full items-center justify-end border-b border-marfil/25" style={{ height: BAR_HEIGHT }}>
+                    {d.sold > 0 ? (
+                      <View className={`w-6 rounded-t ${active ? 'bg-marfil' : 'bg-dorado'}`} style={{ height: Math.max(4, Math.round((d.sold / top) * BAR_HEIGHT)) }} />
+                    ) : null}
+                  </View>
+                  <Text className={`mt-1.5 text-xs ${active ? 'font-semibold text-marfil' : 'text-marfil/70'}`}>{WEEKDAYS_INITIAL[i]}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View className="mt-3 flex-row items-center justify-between rounded-2xl bg-marfil/10 px-4 py-2.5">
+            <Text className="text-sm text-marfil/80">{longDay(chosen.day).split(' de ')[0].replace(/^./, (c) => c.toUpperCase())}</Text>
+            <Text className="text-sm font-semibold text-marfil">{chosen.count > 0 ? `${money(chosen.sold)} · ${orders(chosen.count)}` : 'Sin ventas'}</Text>
+          </View>
+        </>
+      ) : (
+        <Text className="mt-2 text-sm text-marfil/80">Las ventas de la semana necesitan conexión con la PC.</Text>
+      )}
+    </View>
+  );
+}
+
+// Los saldos más grandes; el botón abre la lista completa aquí mismo.
+function Unpaid({ balances, onOrder }: { balances: Balances; onOrder: (id: number) => void }) {
+  const [all, setAll] = useState(false);
+  const rows = useMemo(() => unpaidRows(balances, '').sort((a, b) => b.balance_minor - a.balance_minor), [balances]);
+  return (
+    <Card>
+      <View className="flex-row items-end justify-between">
+        <View>
+          <Text className="text-[15px] font-semibold text-cafe">Por cobrar</Text>
+          <Text className="text-[13px] text-cafe/70">{rows.length > 0 ? `${orders(rows.length)} con saldo` : 'Sin saldos pendientes'}</Text>
+        </View>
+        <Text className={`font-serif text-[32px] leading-[36px] ${rows.length > 0 ? 'text-vino' : 'text-olivo'}`}>{money(balances.balance_minor)}</Text>
+      </View>
+      {(all ? rows : rows.slice(0, TOP_UNPAID)).map((row, i) => (
+        <View key={row.id}>
+          {i > 0 ? <Seam /> : <View className="h-2" />}
+          <Pressable onPress={() => onOrder(row.id)} accessibilityRole="button" className="min-h-[52px] flex-row items-center active:opacity-60">
+            <View className="flex-1 pr-3">
+              <Text numberOfLines={1} className="text-sm font-semibold text-cafe">{row.name}</Text>
+              <Text className="text-xs text-cafe/70">{row.folio}</Text>
+            </View>
+            <Text className="text-sm font-semibold text-vino">{money(row.balance_minor)}</Text>
+          </Pressable>
+        </View>
+      ))}
+      {rows.length > TOP_UNPAID ? (
+        <Pressable onPress={() => setAll(!all)} accessibilityRole="button" className="mt-1 min-h-[44px] items-center justify-center rounded-full border border-cafe active:opacity-70">
+          <Text className="text-sm font-semibold text-cafe">{all ? 'Ver menos' : `Ver los ${rows.length} pedidos`}</Text>
+        </Pressable>
+      ) : null}
+    </Card>
+  );
+}
+
 export default function VentasScreen() {
   const router = useRouter();
-  const { user, day, can, read, offline, syncNow } = useAuth();
-  const owes = can('sales.read');
-  // Saldos: la PC los da por pedido; sin conexión, la copia local.
+  const { user, day, timezone, can, read, offline, syncNow } = useAuth();
+  const today = day ?? dayInZone(new Date(), timezone);
+  const [start, setStart] = useState(() => weekStart(today));
+  const allowed = can('sales.read');
+  const admin = user?.role === 'admin';
   const { data, error, loading, refreshing, reload } = useLoad(
-    () => (owes ? read((c) => c.balances(), (db) => unpaidFromCache(db)) : Promise.resolve(null)),
-    'unpaid',
+    async () => {
+      if (!allowed) return null;
+      return read<{ sales: SalesPeriod | null; balances: Balances }>(
+        async (c) => {
+          const [sales, balances] = await Promise.all([c.salesWeek(start), c.balances()]);
+          return { sales, balances };
+        },
+        async (db) => ({ sales: null, balances: await unpaidFromCache(db) }),
+      );
+    },
+    allowed ? start : 'sin-permiso',
     { offline, reconnect: syncNow },
   );
-  const { rows, total, clients } = useMemo(() => {
-    const rows = data ? unpaidRows(data, '') : [];
-    return {
-      rows,
-      total: rows.reduce((sum, row) => sum + row.balance_minor, 0),
-      clients: new Set(data?.clients.map((c) => c.id)).size,
-    };
-  }, [data]);
 
-  const options = [
-    {
-      show: can('cash.close') || user?.role === 'admin',
-      title: 'Corte de caja',
-      icon: Banknote,
-      detail: 'Efectivo contado y gastos del día',
-      path: '/corte' as const,
-    },
-    {
-      show: can('expenses.manage'),
-      title: 'Registrar gasto',
-      icon: Receipt,
-      detail: 'Gastos del taller por periodo',
-      path: '/gasto' as const,
-    },
-  ].filter((o) => o.show);
+  const cash = can('cash.close') || admin;
+  const expense = can('expenses.manage');
 
   return (
     <Screen>
-      <View className="flex-row items-baseline justify-between px-5 pt-3">
-        <Text className="font-serif text-[34px] leading-[38px] text-cafe">Caja</Text>
-        {day ? <Text className="text-[13px] text-cafe/70">{longDay(day).split(' de ')[0].replace(/^./, (c) => c.toUpperCase())}</Text> : null}
-      </View>
-      <ScrollView
-        contentContainerClassName="pb-10 pt-3.5"
-        refreshControl={owes ? <RefreshControl refreshing={refreshing} onRefresh={reload} /> : undefined}>
-        {owes && error ? <ErrorBox message={error} /> : null}
-        {owes && (data || loading) ? (
-          <View className="mx-5 rounded-[28px] bg-cafe px-[18px] pb-2 pt-[18px]" style={{ boxShadow: '0px 16px 30px -16px rgba(57, 43, 36, 0.8)' }}>
-            <Text className="text-[11px] font-semibold tracking-[2px] text-dorado">POR COBRAR</Text>
-            {data ? (
-              <>
-                <View className="flex-row items-baseline justify-between">
-                  <Text className="font-serif text-5xl leading-[52px] text-marfil">{money(total)}</Text>
-                  {clients > 0 ? <Text className="text-[13px] text-marfil/80">{`${clients} ${clients === 1 ? 'clienta' : 'clientas'}`}</Text> : null}
-                </View>
-                <View className="mt-2">
-                  {rows.map((row) => (
-                    <Pressable
-                      key={row.id}
-                      onPress={() => router.push(`/pedido/${row.id}`)}
-                      accessibilityRole="button"
-                      className="h-[46px] flex-row items-center border-t border-marfil/10 active:opacity-70">
-                      <View className="flex-1 flex-row items-baseline pr-3">
-                        <Text className="shrink text-sm font-semibold text-marfil" numberOfLines={1}>{row.name}</Text>
-                        <Text className="ml-2 text-xs text-marfil/70">{row.folio}</Text>
-                      </View>
-                      <Text className="text-[15px] font-semibold text-[#E9C9C3]">{money(row.balance_minor)}</Text>
-                    </Pressable>
-                  ))}
-                  {rows.length === 0 ? <Text className="border-t border-marfil/10 py-3.5 text-sm text-marfil/70">Sin saldos por cobrar</Text> : null}
-                </View>
-              </>
-            ) : (
-              <Loading />
-            )}
-          </View>
-        ) : null}
+      <ScreenHeader title="Ventas" />
+      <ScrollView contentContainerClassName="px-5 pb-10" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}>
+        {error ? <ErrorBox message={error} /> : null}
+        {allowed && loading && !data ? <View className="h-64"><Loading /></View> : null}
+        {data ? <WeekSales key={start} sales={data.sales} start={start} today={today} onWeek={setStart} /> : null}
 
-        {options.length > 0 ? (
-          <View className="mx-5 mt-3.5 flex-row gap-3">
-            {options.map(({ path, title, detail, icon: Icon }) => (
-              <Pressable
-                key={path}
-                onPress={() => router.push(path)}
-                accessibilityRole="button"
-                className="flex-1 rounded-[26px] bg-papel p-4 active:opacity-80"
-                style={lift}>
-                <View className="h-10 w-10 items-center justify-center rounded-full bg-crema">
-                  <Icon color={colors.cafe} size={20} strokeWidth={1.75} />
-                </View>
-                <Text className="mt-3 text-base font-semibold text-cafe">{title}</Text>
-                <Text className="mt-0.5 text-xs text-cafe/70">{detail}</Text>
-              </Pressable>
+        {/* Lo cobrado solo lo ve Administración: el corte de caja es a ciegas para quien cuenta el efectivo. */}
+        {admin && data?.sales ? (
+          <View className="mt-3 flex-row gap-3">
+            {([['Cobrado', data.sales.received_minor], ['Gastos', data.sales.expense_minor], ['Ganancia', data.sales.profit_minor]] as const).map(([label, minor]) => (
+              <View key={label} className="flex-1 rounded-3xl bg-papel px-3 py-3" style={lift}>
+                <Text className="text-xs text-cafe/70">{label}</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit className={`mt-0.5 text-base font-semibold ${minor < 0 ? 'text-vino' : 'text-cafe'}`}>{money(minor)}</Text>
+              </View>
             ))}
           </View>
         ) : null}
-        {options.length === 0 && !owes ? (
-          <View className="mx-5">
-            <Card>
-              <Text className="text-base text-cafe/70">Tu usuario no tiene opciones de ventas.</Text>
-            </Card>
+
+        {cash || expense ? (
+          <View className="mt-3 flex-row gap-3">
+            {cash ? <Tile icon={Banknote} title="Corte de caja" detail="Contar el efectivo" onPress={() => router.push('/corte')} /> : null}
+            {expense ? <Tile icon={Receipt} title="Registrar gasto" detail="Materiales, renta, luz…" onPress={() => router.push('/gasto')} /> : null}
           </View>
         ) : null}
-        <Text className="mx-6 mt-4 text-xs text-cafe/60">Ventas del día y reportes llegan en la Fase 5.</Text>
+
+        {data ? (
+          <View className="mt-3">
+            <Unpaid balances={data.balances} onOrder={(id) => router.push(`/pedido/${id}`)} />
+          </View>
+        ) : null}
+
+        {!allowed && !cash && !expense ? (
+          <Card>
+            <Text className="text-base text-cafe/70">Tu usuario no tiene opciones de ventas.</Text>
+          </Card>
+        ) : null}
       </ScrollView>
     </Screen>
   );

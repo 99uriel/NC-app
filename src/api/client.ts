@@ -3,6 +3,7 @@ import type {
   Balances,
   ClientHit,
   ConfigData,
+  NewLocation,
   HomeData,
   NewOrderPayload,
   PaymentPayload,
@@ -16,6 +17,7 @@ import type {
   OrderQuery,
   OrderSummary,
   ReadyOrder,
+  SalesPeriod,
   Role,
   Ticket,
 } from './types';
@@ -214,6 +216,10 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     async config(): Promise<ConfigData> {
       return (await request('GET', 'config')) as ConfigData;
     },
+    // Da de alta un estante (requiere settings.manage). La PC rechaza códigos repetidos.
+    async addLocation(location: NewLocation): Promise<ConfigData> {
+      return (await post('locations', { ...location, active: true })) as ConfigData;
+    },
     async searchClients(term: string): Promise<ClientHit[]> {
       return (await request('GET', `clients/search${queryString({ q: term })}`)) as ClientHit[];
     },
@@ -229,9 +235,28 @@ export function createClient({ baseUrl, fetchImpl = fetch, timeoutMs = 10000, ap
     async moveGarments(orderId: number, locationId: number, version: number): Promise<OrderDetail> {
       return (await post(`orders/${orderId}/move`, { location_id: locationId, version })) as OrderDetail;
     },
+    // Avance del pedido. Solo en línea: la PC no les pone request_key y pide la versión actual.
+    async changeUnit(orderId: number, unitId: number, action: 'complete' | 'reopen', version: number): Promise<OrderDetail> {
+      return (await post(`orders/${orderId}/unit/${unitId}`, { action, version })) as OrderDetail;
+    },
+    async approveReview(orderId: number, version: number): Promise<OrderDetail> {
+      return (await post(`orders/${orderId}/status`, { state: 'review', version })) as OrderDetail;
+    },
+    // locationId null: las prendas se quedan donde están (todas deben tener ubicación).
+    async markReady(orderId: number, locationId: number | null, version: number): Promise<OrderDetail> {
+      return (await post(`orders/${orderId}/status`, { state: 'ready', location_id: locationId, confirm_location: true, version })) as OrderDetail;
+    },
+    // Entrega el folio completo. Con motivo es una excepción (requiere deliveries.override).
+    async deliver(orderId: number, version: number, reason = ''): Promise<OrderDetail> {
+      return (await post(`orders/${orderId}/delivery`, { reason, version })) as OrderDetail;
+    },
     // Saldos por cobrar de todos los pedidos (requiere sales.read).
     async balances(): Promise<Balances> {
       return (await request('GET', 'sales/balances')) as Balances;
+    },
+    // Ventas de la semana (lunes a domingo) que contiene ese día (requiere sales.read).
+    async salesWeek(day: string): Promise<SalesPeriod> {
+      return (await request('GET', `sales/period${queryString({ period: 'week', date: day })}`)) as SalesPeriod;
     },
     // Ticket con QR del pedido (requiere tickets.issue). Si nada cambió, la PC devuelve el mismo.
     async issueTicket(orderId: number): Promise<Ticket> {

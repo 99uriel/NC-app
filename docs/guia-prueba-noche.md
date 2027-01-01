@@ -37,7 +37,7 @@ npx tsc --noEmit
 npx jest
 ```
 
-`npx jest` debe terminar con algo como `172 passed` (18 se saltan; es normal).
+`npx jest` debe terminar sin fallos (unas 20 se saltan porque necesitan la PC; es normal).
 
 Después revisa la PC de un jalón (solo lee, no instala nada):
 
@@ -50,11 +50,10 @@ Te dice en verde lo que está listo y en rojo lo que falta y cómo resolverlo.
 ## 2. Copia de prueba de Office 8-Bit (la base real no se toca)
 
 1. **Cierra** Office 8-Bit si está abierto.
-2. Copia la carpeta de office-8-bit **sin** `Datos NC` (ahí vive la base real):
+2. Baja una copia limpia de GitHub. No copies tu carpeta: llevaría datos y configuración reales.
    ```
-   robocopy "CARPETA-DE-OFFICE-8-BIT" "D:\NC-prueba\office-8-bit" /E /XD "Datos NC" .git
+   git clone https://github.com/99uriel/office-8-bit.git "D:\NC-prueba\office-8-bit"
    ```
-   Cambia `CARPETA-DE-OFFICE-8-BIT` por la ruta donde la tienes.
 3. Comprueba que **no** exista `D:\NC-prueba\office-8-bit\Datos NC`.
 
 Desde aquí, todo el servidor de prueba corre en `D:\NC-prueba\office-8-bit`.
@@ -75,7 +74,7 @@ $env:NC_CONTRACT_URL="http://127.0.0.1:8080"
 npm run test:contract
 ```
 
-Debe decir `18 passed`. Esta prueba también crea en la copia la cuenta ficticia
+No debe fallar ninguna. Esta prueba también crea en la copia la cuenta ficticia
 `admin-prueba` con contraseña `contraseña-ficticia-123`, que usaremos en el celular.
 
 Cierra el servidor de la ventana A con `Ctrl + C`.
@@ -99,14 +98,17 @@ Cierra el servidor de la ventana A con `Ctrl + C`.
 
 ## 5. Servidor de prueba con HTTPS
 
+**El puerto de la prueba es 8444, nunca 8443.** 8443 es el de la oficina real: el celular reconoce cada PC
+por su dirección completa, y con la misma dirección no puede distinguir la copia de la real.
+
 Ventana A:
 
 ```
 cd D:\NC-prueba\office-8-bit
-python server.py --nc-origen 'https://192.168.1.50:8443' --nc-ip '192.168.1.50' --nc-cert 'D:\NC-certificados\servidor.pem' --nc-clave 'D:\NC-certificados\servidor-clave.pem'
+python server.py --nc-origen 'https://192.168.1.50:8444' --nc-ip '192.168.1.50' --nc-cert 'D:\NC-certificados\servidor.pem' --nc-clave 'D:\NC-certificados\servidor-clave.pem'
 ```
 
-- Debe decir `Tablero Nancy Couture disponible en https://192.168.1.50:8443`.
+- Debe decir `Tablero Nancy Couture disponible en https://192.168.1.50:8444`.
 - Si Windows pregunta por el firewall: permite **solo "Redes privadas"**. No marques "públicas".
 - Con HTTPS la PC ya no deja crear la primera cuenta por la red: por eso se creó en el paso 3.
 
@@ -126,6 +128,7 @@ adb devices
 ```
 $env:NC_CA_CERT="D:\NC-certificados\nc-ca.pem"
 $env:NC_SERVER_HOST="192.168.1.50"
+$env:NC_FIRMA="D:\NC-certificados\firma.properties"
 npx expo prebuild --platform android
 npx expo run:android --variant release
 ```
@@ -133,24 +136,60 @@ npx expo run:android --variant release
 La primera vez tarda (baja herramientas). Al terminar, la app se abre sola en el Motorola.
 
 - La carpeta `android` que se crea no se sube a GitHub (está excluida).
-- Esta APK de prueba va firmada con la llave de pruebas. Antes de repartirla a las colaboradoras
-  se crea la llave definitiva (gratis); eso va después.
+- `NC_FIRMA` firma la APK con la llave propia de NC (ver `docs/certificado-nc.md`). Si el celular tiene
+  una versión con otra firma, Android no la actualiza: sincroniza, desinstala e instala de nuevo.
 
 ## 7. Pruebas en el Motorola (celular en el mismo wifi que ROCKET)
 
-1. Dirección de la PC: `https://192.168.1.50:8443`. Usuario `admin-prueba`, contraseña
+Solo con una APK armada después del 29 dic 2026 (la que guarda un archivo por PC). Con una anterior, un
+pedido real sin subir podría irse a la copia. Sincroniza y cierra sesión antes de cambiar de dirección.
+
+1. Dirección de la PC: `https://192.168.1.50:8444`. Usuario `admin-prueba`, contraseña
    `contraseña-ficticia-123`.
 2. **Bloqueo:** al abrir y al volver a la app pide huella, patrón o PIN.
 
 ### Cobro (lo principal)
 
-1. **Nuevo pedido** con una clienta inventada ("Clienta Prueba", teléfono `5500000000`),
+1. Botón **+** del centro (Nuevo pedido) con una clienta inventada ("Clienta Prueba", teléfono `5500000000`),
    total **$600**, pago **"Paga al entregar"**.
 2. Abre el folio → **Registrar cobro** → importe `300`, **Transferencia** → guardar.
 3. En el celular: pagado **$300**, saldo **$300**, **un solo** cobro en la lista.
 4. **Reintento sin duplicar:** activa modo avión → registra otro cobro de `100` en efectivo →
    queda "por confirmar" → quita el modo avión → espera la sincronización → debe aparecer
    **una sola vez** (pagado $400, saldo $200).
+
+### Pedido completo, de recepción a entrega
+
+Antes, en la copia de prueba de la PC: Perfil → Ubicaciones y servicios → agrega un lugar con uso
+"Pendientes" y otro con uso "Listos".
+
+1. Abre el folio de prueba → toca su lugar en **Rack Recibido**.
+2. **Marcar terminado** en cada servicio → **Aprobar revisión**.
+3. Toca un lugar del **Rack de pedidos listos**: el pedido debe quedar "Listo".
+4. Con saldo, la app debe decir cuánto falta cobrar y no dejar entregar sin motivo.
+5. Liquida el saldo → **Entregar pedido** → confirma. Debe decir "Salida registrada".
+
+### Deslizar entre secciones
+
+1. Desliza de lado: Inicio → Pedidos → Agenda → Ventas y de regreso. La barra de abajo debe seguirte.
+2. En Pedidos, desliza la fila de filtros; en Agenda, la tira de la semana. No deben cambiar de sección.
+3. Toca tu inicial en la esquina de Inicio: se abre **Tu cuenta**. Ahí está **Cerrar sesión**.
+4. En **Pendientes por enviar**, jala la lista hacia abajo: debe sincronizar.
+
+### Estantes y chat de WhatsApp
+
+1. Con una cuenta de Administración, abre un folio → **Agregar estante** → `A1` → **Guardar estante**.
+   Debe aparecer en el rack; tócalo y la ubicación debe cambiar.
+2. Crea un folio con **tu propio celular** → Ticket → **Abrir su chat de WhatsApp**: debe abrir ese chat
+   con los datos escritos, sin mandarlos.
+3. Regresa a la app → **Mandar imagen del ticket** → WhatsApp → el chat.
+
+### Ticket sin conexión
+
+1. Modo avión → **+** (Nuevo pedido) → guardar: debe abrir un **Comprobante provisional**, sin QR.
+2. Quita el modo avión → espera: debe ofrecer **Ver ticket con QR** con su folio.
+3. Regresa a **Inicio** sin mandarlo: debe avisar "Falta mandar 1 ticket con QR". Mándalo, contesta "Sí, ya
+   se mandó" y el aviso debe quitarse.
 
 ### Certificado (las 4 de `docs/certificado-nc.md`)
 
@@ -182,6 +221,7 @@ que indica `docs/certificado-nc.md` y, al terminar, **regresa** al certificado c
 ## 9. Al terminar
 
 - Cierra el servidor de prueba. Abre Office 8-Bit como siempre (el real no se tocó).
+- En el celular cierra sesión y entra otra vez con la dirección real (puerto 8443).
 - `D:\NC-prueba` se puede borrar cuando Claude haya revisado los resultados.
 - Mándale a Claude: el resultado de cada paso (bien / mal) y el texto de cualquier error.
 

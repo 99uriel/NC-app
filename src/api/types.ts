@@ -63,6 +63,21 @@ export interface Balances {
   clients: { id: number; name: string; balance_minor: number; orders: { id: number; folio: string; balance_minor: number }[] }[];
 }
 
+// GET sales/period?period=week. Solo trae los días con movimiento. `contracted` es lo vendido y
+// `received`, lo cobrado (incluye efectivo: no mostrarlo a quien hace el corte a ciegas).
+export interface SalesPeriod {
+  from: string;
+  to: string;
+  new_orders: number;
+  contracted_minor: number;
+  received_minor: number;
+  expense_minor: number;
+  profit_minor: number;
+  // Parte de la meta mensual (Finanzas) que toca a la semana; null sin meta, ausente en una PC anterior.
+  goal_minor?: number | null;
+  days: { day: string; new_orders: number; contracted_minor: number }[];
+}
+
 // Ticket que emite la PC (POST orders/{id}/tickets). `token` va dentro del QR.
 export interface Ticket {
   token: string;
@@ -157,6 +172,12 @@ export interface OrderQuery {
 }
 
 export type LocationKind = 'pending' | 'ready' | 'other';
+
+export interface NewLocation {
+  code: string;
+  label: string;
+  kind: LocationKind;
+}
 
 export interface ConfigData {
   locations: { id: number; code: string; label: string; kind: LocationKind; active: number | boolean }[];

@@ -5,7 +5,7 @@ import { act, create } from 'react-test-renderer';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 
 import { ApiError } from '../src/api/errors';
-import type { ExpensePayload } from '../src/api/types';
+import type { ExpensePayload, SalesPeriod } from '../src/api/types';
 import type { Db } from '../src/db/types';
 import { listPendingExpenses } from '../src/sync/expenses';
 import { createTestDb } from './helpers/testDb';
@@ -21,7 +21,7 @@ jest.mock('../src/auth/AuthProvider', () => ({
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
   return {
-    useRouter: () => ({ push: mockPush, back: jest.fn() }),
+    useRouter: () => ({ push: mockPush, back: jest.fn(), navigate: jest.fn() }),
     useLocalSearchParams: () => ({}),
     useFocusEffect: (callback: () => void | (() => void)) => useEffect(callback, [callback]),
   };
@@ -34,6 +34,7 @@ jest.mock('react-native-safe-area-context', () => {
 
 /* eslint-disable import/first */
 import VentasScreen from '../app/(tabs)/ventas';
+import { GoalCard } from '../src/components/GoalCard';
 import GastoScreen from '../app/gasto';
 /* eslint-enable import/first */
 
@@ -41,23 +42,30 @@ let db: Db;
 let online = true;
 const sent: ExpensePayload[] = [];
 
-function setup(permissions = ['expenses.manage'], extra: object = {}) {
+const WEEK: SalesPeriod = {
+  from: '2026-12-07', to: '2026-12-13', new_orders: 3, contracted_minor: 90000, received_minor: 55500, expense_minor: 10000, profit_minor: 45500,
+  days: [{ day: '2026-12-08', new_orders: 2, contracted_minor: 60000 }, { day: '2026-12-10', new_orders: 1, contracted_minor: 30000 }],
+};
+const owed = (id: number) => ({ id, name: `Clienta ${id}`, balance_minor: id * 1000, orders: [{ id, folio: `NC-00000${id}`, balance_minor: id * 1000 }] });
+
+function setup(permissions = ['expenses.manage'], role = 'nancy') {
   const api = {
+    salesWeek: async (day: string) => (day === '2026-12-07' ? WEEK : { ...WEEK, new_orders: 0, contracted_minor: 0, days: [] }),
+    balances: async () => ({ balance_minor: 15000, clients: [1, 2, 3, 4, 5].map(owed) }),
     addExpense: async (p: ExpensePayload) => {
       if (!online) throw new ApiError('network', null, 'sin red');
       sent.push(p);
       return { id: sent.length };
     },
-    ...extra,
   };
   const state = {
-    user: { id: 1 },
+    user: { id: 1, role },
     db,
     day: '2026-12-10',
     timezone: 'America/Monterrey',
     can: (p: string) => permissions.includes(p),
     request: (call: (c: unknown) => Promise<unknown>) => call(api),
-    read: (call: (c: unknown) => Promise<unknown>) => call(api),
+    read: (call: (c: unknown) => Promise<unknown>, fallback: (d: Db) => Promise<unknown>) => (online ? call(api) : fallback(db)),
     refreshQueue: jest.fn(async () => {}),
     sync: { running: false, pending: 0, needsReview: 0, lastSync: null, error: null, version: 0 },
   };
@@ -183,7 +191,7 @@ describe('Ventas', () => {
   it('ofrece Registrar gasto solo con permiso', async () => {
     setup();
     const tree = await render(<VentasScreen />);
-    expect(texts(tree)).not.toContain('POR COBRAR'); // sin permiso de ventas no pide saldos
+    expect(texts(tree)).not.toContain('Por cobrar'); // sin permiso de ventas no pide saldos
     expect(texts(tree)).not.toContain('Corte de caja');
     await press(tree, 'Registrar gasto');
     expect(mockPush).toHaveBeenCalledWith('/gasto');
@@ -191,22 +199,69 @@ describe('Ventas', () => {
     expect(texts(await render(<VentasScreen />))).toContain('no tiene opciones de ventas');
   });
 
-  it('Por cobrar suma los saldos y abre el pedido', async () => {
-    const balances = async () => ({
-      balance_minor: 72000,
-      clients: [
-        { id: 1, name: 'Clienta Saldo', balance_minor: 50000, orders: [{ id: 30, folio: 'NC-000030', balance_minor: 50000 }] },
-        { id: 2, name: 'Otra Clienta', balance_minor: 22000, orders: [{ id: 31, folio: 'NC-000031', balance_minor: 22000 }] },
-      ],
-    });
-    setup(['sales.read'], { balances });
+  const label = (tree: ReactTestRenderer, text: string) =>
+    tree.root.findAll((n) => n.props.accessibilityLabel === text && typeof n.props.onPress === 'function')[0];
+
+  it('muestra lo vendido por día y los saldos más grandes; lo cobrado, solo a Administración', async () => {
+    setup(['sales.read', 'cash.close']);
     const tree = await render(<VentasScreen />);
-    const text = texts(tree);
-    for (const part of ['POR COBRAR', '$720.00', '2 clientas', 'NC-000030', '$500.00', 'Otra Clienta', '$220.00']) expect(text).toContain(part);
-    expect(text).not.toContain('no tiene opciones de ventas');
-    await press(tree, 'Clienta Saldo');
-    expect(mockPush).toHaveBeenCalledWith('/pedido/30');
-    setup(['sales.read'], { balances: async () => ({ balance_minor: 0, clients: [] }) });
-    expect(texts(await render(<VentasScreen />))).toContain('Sin saldos por cobrar');
+    let text = texts(tree);
+    for (const part of ['Vendido esta semana', '$900.00', '3 pedidos · 07 dic al 13 dic', 'Jueves 10', '$300.00 · 1 pedido', 'Por cobrar', '$150.00', 'Corte de caja']) {
+      expect(text).toContain(part);
+    }
+    // El corte es a ciegas: ni lo cobrado ni la ganancia.
+    for (const hidden of ['Cobrado', 'Ganancia', '$555.00', '$455.00']) expect(text).not.toContain(hidden);
+    expect(text.indexOf('Clienta 5')).toBeLessThan(text.indexOf('Clienta 2'));
+    expect(text).not.toContain('Clienta 1');
+    await act(async () => label(tree, 'martes 8 de diciembre: $600.00, 2 pedidos').props.onPress());
+    expect(texts(tree)).toContain('$600.00 · 2 pedidos');
+    await press(tree, 'Ver los 5 pedidos');
+    expect(texts(tree)).toContain('Clienta 1'); // la lista completa se abre aquí mismo
+    await press(tree, 'Clienta 1');
+    expect(mockPush).toHaveBeenCalledWith('/pedido/1');
+    await press(tree, 'Ver menos');
+    expect(texts(tree)).not.toContain('Clienta 1');
+
+    await act(async () => label(tree, 'Semana anterior').props.onPress());
+    await act(async () => {});
+    text = texts(tree);
+    expect(text).toContain('Vendido en la semana');
+    expect(text).toContain('Sin ventas');
+
+    setup(['sales.read'], 'admin');
+    expect(texts(await render(<VentasScreen />))).toContain('Cobrado | $555.00 | Gastos | $100.00 | Ganancia | $455.00');
+  });
+
+  it('la meta de la semana motiva: en Ventas con importes, en Inicio solo el porcentaje', async () => {
+    const goal = async (minor: number | null) => {
+      WEEK.goal_minor = minor;
+      setup(['sales.read']);
+      return [texts(await render(<VentasScreen />)), texts(await render(<GoalCard today="2026-12-07" />))];
+    };
+    let [sales, home] = await goal(120000);
+    expect(sales).toContain('Faltan $300.00 | 75 % de $1,200.00');
+    expect(home).toBe('¡Ya casi llegamos! | Meta de la semana | 75 %');
+    [sales, home] = await goal(90001);
+    expect(home).toContain('99 %');
+    [sales, home] = await goal(60000);
+    expect(sales).toContain('¡Meta cumplida! | 150 % de $600.00');
+    expect(home).toContain('¡Meta cumplida!');
+    [sales, home] = await goal(null); // sin meta en la PC
+    expect(sales).not.toContain(' % de ');
+    expect(home).toBe('');
+    WEEK.goal_minor = 120000;
+    setup([]);
+    expect(texts(await render(<GoalCard today="2026-12-07" />))).toBe('');
+    delete WEEK.goal_minor;
+  });
+
+  it('sin conexión conserva los saldos de la copia y dice qué falta', async () => {
+    online = false;
+    setup(['sales.read', 'expenses.manage']);
+    const text = texts(await render(<VentasScreen />));
+    online = true;
+    expect(text).toContain('necesitan conexión con la PC');
+    expect(text).toContain('Sin saldos pendientes');
+    expect(text).toContain('Registrar gasto');
   });
 });

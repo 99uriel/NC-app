@@ -2,7 +2,6 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
 import AlarmClock from 'lucide-react-native/icons/alarm-clock';
 import ChevronRight from 'lucide-react-native/icons/chevron-right';
-import Plus from 'lucide-react-native/icons/plus';
 import { useCallback } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,12 +9,13 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 import type { OrderSummary } from '../../src/api/types';
 import { useAuth, useSync } from '../../src/auth/AuthProvider';
+import { GoalCard } from '../../src/components/GoalCard';
 import { Text } from '../../src/components/Text';
+import { TicketsNotice } from '../../src/components/TicketsNotice';
 import { Card, ErrorBox, lift, Rise } from '../../src/components/ui';
 import { isDone, longDay } from '../../src/format';
 import { homeFromCache, listOrders } from '../../src/sync/cache';
 import { useLoad } from '../../src/hooks/useLoad';
-import { canRegisterSale } from '../../src/orders/draft';
 import { nextNavigationToken } from '../../src/orders/filters';
 import { colors } from '../../src/theme/colors';
 
@@ -39,9 +39,10 @@ function Thread() {
 // Cuenta: cómo va la sincronización y la inicial de quien usa el celular.
 function AccountButton({ name, onPress }: { name: string; onPress: () => void }) {
   const { offline } = useAuth();
-  const { pending } = useSync();
-  const status = offline ? 'Sin conexión' : pending > 0 ? `${pending} por enviar` : 'Al día';
-  const dot = offline ? '#D98C7F' : pending > 0 ? colors.dorado : '#9DBB8F';
+  const { pending, needsReview } = useSync();
+  // Lo que la PC rechazó va antes que lo que falta por enviar: no sale solo, alguien debe revisarlo.
+  const status = offline ? 'Sin conexión' : needsReview > 0 ? `${needsReview} por revisar` : pending > 0 ? `${pending} por enviar` : 'Al día';
+  const dot = offline || needsReview > 0 ? '#D98C7F' : pending > 0 ? colors.dorado : '#9DBB8F';
   return (
     <Pressable
       onPress={onPress}
@@ -165,7 +166,6 @@ export default function InicioScreen() {
   const orders = due.data ? [...due.data.orders].sort((a, b) => a.due_local.localeCompare(b.due_local)) : null;
   const total = orders?.length ?? 0;
   const done = orders?.filter((o) => badgeOf(o) !== 'En taller').length ?? 0;
-  const canSell = canRegisterSale(can);
 
   const reload = () => {
     home.reload();
@@ -175,7 +175,7 @@ export default function InicioScreen() {
   return (
     <View className="flex-1 bg-marfil">
       <ScrollView
-        contentContainerClassName={canSell ? 'pb-28' : 'pb-8'}
+        contentContainerClassName="pb-8"
         refreshControl={<RefreshControl refreshing={home.refreshing || due.refreshing} onRefresh={reload} />}>
         <SafeAreaView edges={['top']} className="bg-cafe px-6 pb-4 pt-5">
           <Thread />
@@ -227,11 +227,17 @@ export default function InicioScreen() {
           </Rise>
         ) : null}
 
+        {canOrders ? (
+          <>
+            <TicketsNotice />
+            <GoalCard today={today} />
+          </>
+        ) : null}
         {error ? <ErrorBox message={error} /> : null}
 
         {canOrders ? (
           <Rise delay={160}>
-            <View className={`mx-6 mb-2.5 flex-row items-baseline justify-between ${overdue > 0 ? 'mt-5' : 'mt-1'}`}>
+            <View className="mx-6 mb-2.5 mt-5 flex-row items-baseline justify-between">
               <Text className="font-serif text-2xl text-cafe">Hoy, por hora</Text>
               {metrics ? (
                 <Text className="text-xs text-cafe/70">{`Mañana: ${metrics.tomorrow} ${metrics.tomorrow === 1 ? 'entrega' : 'entregas'}`}</Text>
@@ -248,19 +254,6 @@ export default function InicioScreen() {
           </View>
         )}
       </ScrollView>
-
-      {canSell ? (
-        <Pressable
-          onPress={() => router.push('/nuevo-pedido')}
-          accessibilityRole="button"
-          className="absolute bottom-4 right-5 h-14 flex-row items-center rounded-full bg-dorado pl-[7px] pr-[18px] active:opacity-80"
-          style={{ boxShadow: '0px 12px 24px -12px rgba(125, 100, 64, 0.95)' }}>
-          <View className="h-[42px] w-[42px] items-center justify-center rounded-full bg-cafe">
-            <Plus color={colors.marfil} size={20} strokeWidth={2} />
-          </View>
-          <Text className="ml-2.5 text-[15px] font-semibold text-cafe">Nuevo pedido</Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 }

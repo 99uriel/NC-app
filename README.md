@@ -26,11 +26,11 @@ Las mismas que Onenie Control, adaptadas a NC, no su modelo de trabajo:
 
 **Fase 1 (lectura)**: lista para revisión en la rama `estructura/lectura`.
 
-- Inicio con entregas de hoy, mañana y atrasadas, pendientes y listos
-- Pedidos con búsqueda (cliente, teléfono o folio), filtros y paginación
+- Inicio con las entregas de hoy por hora, atrasadas, tickets por mandar y meta de la semana
+- Pedidos con búsqueda (cliente, teléfono o folio) y filtros; la lista carga sola al bajar
 - Detalle del pedido: datos, avance, ubicación y, si el usuario puede verlo, importes
 - Agenda por semana y por día
-- Listos para recoger, que se actualiza sola cada 15 segundos
+- Inicio, Pedidos, Agenda y Ventas se cambian deslizando o con la barra de abajo
 - Las pestañas se ocultan si el usuario no tiene el permiso; el servidor lo valida igual
 - Solo consulta, con la PC en línea (la Fase 2 agrega la copia local)
 

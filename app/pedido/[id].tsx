@@ -2,16 +2,27 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import Check from 'lucide-react-native/icons/check';
 import MapPin from 'lucide-react-native/icons/map-pin';
 import QrCode from 'lucide-react-native/icons/qr-code';
-import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Alert, Animated, Easing, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
 
-import { errorText, useAuth } from '../../src/auth/AuthProvider';
+import type { NcClient } from '../../src/api/client';
+import type { LocationKind, OrderDetail } from '../../src/api/types';
+import { useAuth } from '../../src/auth/AuthProvider';
+import { AddSpot } from '../../src/components/AddSpot';
 import { Text } from '../../src/components/Text';
-import { Card, Chip, ErrorBox, Loading, Rise, Screen, ScreenHeader, Seam, StatusBadge } from '../../src/components/ui';
+import { Card, ErrorBox, Loading, Rise, Screen, ScreenHeader, Seam, StatusBadge } from '../../src/components/ui';
 import { localDue, money, receivedDay, STATE_LABELS } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
+import { canMarkReady, canReview, deliveryBlockers, deliveryMode, isUnplaced, spotRows, unitAction, workErrorText } from '../../src/orders/work';
 import { orderFromCache, readConfig, saveDetail } from '../../src/sync/cache';
+import { pendingFor } from '../../src/sync/payments';
 import { colors } from '../../src/theme/colors';
+
+const SPOT_GROUPS: readonly (readonly [LocationKind, string])[] = [
+  ['pending', 'Rack Recibido'],
+  ['ready', 'Rack de pedidos listos'],
+  ['other', 'Otros lugares'],
+];
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -55,10 +66,21 @@ function Pulse() {
 }
 
 // Un paso del trabajo como puntada: hilo continuo en lo terminado, hilván en lo que falta.
-function Step({ title, meta, note, done, current, last }: { title: string; meta?: string; note?: string; done: boolean; current: boolean; last: boolean }) {
+interface StepProps {
+  title: string;
+  meta?: string;
+  note?: string;
+  done: boolean;
+  current: boolean;
+  last: boolean;
+  action?: { label: string; quiet?: boolean; onPress: () => void };
+  disabled?: boolean;
+}
+
+function Step({ title, meta, note, done, current, last, action, disabled = false }: StepProps) {
   const dot = done ? 'bg-dorado' : current ? 'bg-cafe' : 'border-[1.5px] border-dashed border-dorado bg-marfil';
   return (
-    <View className="flex-row" accessible accessibilityLabel={`${title}. ${done ? 'Terminado' : current ? 'En proceso' : 'Pendiente'}`}>
+    <View className="flex-row">
       <View className="w-6 items-center">
         <View className="h-6 w-6 items-center justify-center">
           {current ? <Pulse /> : null}
@@ -74,37 +96,58 @@ function Step({ title, meta, note, done, current, last }: { title: string; meta?
         )}
       </View>
       <View className="ml-3.5 flex-1 pb-4">
-        <Text className={`text-[15px] ${current ? 'font-semibold' : 'font-medium'} ${done || current ? 'text-cafe' : 'text-cafe/70'}`}>{title}</Text>
-        {meta ? <Text className="text-xs text-cafe/70">{meta}</Text> : null}
-        {note ? (
-          <View className="mt-1 self-start rounded-xl bg-papel px-2.5 py-1">
-            <Text className="font-serif text-[15px] italic text-cafe">{note}</Text>
-          </View>
+        <View accessible accessibilityLabel={[title, done ? 'Terminado' : current ? 'En proceso' : 'Pendiente', meta, note].filter(Boolean).join('. ')}>
+          <Text className={`text-[15px] ${current ? 'font-semibold' : 'font-medium'} ${done || current ? 'text-cafe' : 'text-cafe/70'}`}>{title}</Text>
+          {meta ? <Text className="text-xs text-cafe/70">{meta}</Text> : null}
+          {note ? (
+            <View className="mt-1 self-start rounded-xl bg-papel px-2.5 py-1">
+              <Text className="font-serif text-[15px] italic text-cafe">{note}</Text>
+            </View>
+          ) : null}
+        </View>
+        {action ? (
+          <Pressable
+            onPress={action.onPress}
+            disabled={disabled}
+            accessibilityRole="button"
+            accessibilityLabel={`${action.label}: ${title}`}
+            className={`mt-1.5 min-h-[44px] justify-center self-start active:opacity-70 ${action.quiet ? '' : 'rounded-full border-[1.5px] border-cafe px-4'} ${disabled ? 'opacity-40' : ''}`}>
+            <Text className={action.quiet ? 'text-xs text-cafe/70 underline' : 'text-sm font-semibold text-cafe'}>{action.label}</Text>
+          </Pressable>
         ) : null}
       </View>
     </View>
   );
 }
 
+type Part = 'place' | 'work' | 'delivery';
+
 export default function PedidoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
   const router = useRouter();
-  const { read, request, db, timezone, can, offline, syncNow } = useAuth();
-  const [placing, setPlacing] = useState(false);
-  const loadLocations = placing && can('locations.move');
-  const { data: order, error, loading, refreshing, reload, retry } = useLoad(
+  const { read, request, db, user, timezone, can, offline, syncNow } = useAuth();
+  const loadLocations = can('locations.move');
+  const { data, error, loading, refreshing, reload, retry } = useLoad(
     () => read((c) => c.order(orderId), (d, ctx) => orderFromCache(d, orderId, ctx)),
     orderId,
     { offline, reconnect: syncNow },
   );
   const { data: config, loading: loadingLocations, error: locationsError, retry: retryLocations } = useLoad(
     async () => (loadLocations ? read((c) => c.config(), (d) => readConfig(d)) : null),
-    loadLocations ? 'config' : 'cerrado',
+    loadLocations ? 'config' : 'sin-permiso',
     { offline: loadLocations && offline, reconnect: syncNow },
   );
-  const [moving, setMoving] = useState(false);
-  const [moveError, setMoveError] = useState<string | null>(null);
+  // Lo último que contestó la PC a un cambio hecho aquí, mientras se vuelve a leer el pedido.
+  const [updated, setUpdated] = useState<OrderDetail | null>(null);
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  // `at`: la parte de la pantalla donde se tocó, para mostrar ahí el resultado.
+  const [problem, setProblem] = useState<{ at: Part; text: string } | null>(null);
+  const [excepting, setExcepting] = useState(false);
+  const [reason, setReason] = useState('');
+  const latest = updated?.id === orderId ? updated : null;
+  const order = latest && (!data || latest.version > data.version) ? latest : data;
 
   if (error && !order) {
     return (
@@ -136,30 +179,70 @@ export default function PedidoScreen() {
   const canPay = can('payments.create') && order.state !== 'cancelled' && (order.balance_minor ?? 0) > 0;
   const canTicket = can('tickets.issue') && order.state !== 'cancelled';
   const spots = (config?.locations ?? []).filter((spot) => spot.active);
-  const unplaced = order.garments.some((g) => !g.delivered_at && g.location_id === null);
+  const unplaced = isUnplaced(order);
+  const canReady = canMarkReady(order, can);
+  const delivery = deliveryMode(order, can);
+  const missing = deliveryBlockers(order).join(', ');
+  // Estos cambios van solo en línea: la PC pide la versión actual del pedido.
+  const locked = busy || offline;
 
-  // La PC mueve todas las prendas sin entregar. Solo en línea: pide la versión actual del pedido.
-  async function place(locationId: number) {
-    if (!order || moving) return;
-    setMoving(true);
-    setMoveError(null);
+  async function change(at: Part, call: (c: NcClient, current: OrderDetail) => Promise<OrderDetail>) {
+    if (!order || saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    setProblem(null);
     try {
-      const updated = await request((c) => c.moveGarments(order.id, locationId, order.version));
-      if (db) await saveDetail(db, updated, new Date().toISOString());
-      setPlacing(false);
-      reload();
+      // Un cobro sin confirmar lleva la versión actual: si el pedido cambia antes, la PC lo rechazaría.
+      const waiting = db && user ? await pendingFor(db, user.id, order.id) : null;
+      if (waiting && !waiting.error) {
+        setProblem({ at, text: 'Hay un cobro de este pedido por confirmar con la PC. Sincroniza antes de cambiarlo.' });
+        return;
+      }
+      const saved = await request((c) => call(c, order));
+      setUpdated(saved);
+      // La PC ya lo guardó: si falla la copia del celular, se corrige en la siguiente sincronización.
+      if (db) await saveDetail(db, saved, new Date().toISOString()).catch(() => undefined);
     } catch (e) {
-      setMoveError(errorText(e));
+      setProblem({ at, text: workErrorText(e) });
     } finally {
-      setMoving(false);
+      saving.current = false;
+      setBusy(false);
+      // También tras un error: así se ve cómo quedó de verdad en la PC.
+      reload();
     }
   }
+
+  // La PC mueve todas las prendas sin entregar. Con la revisión hecha, el rack lo deja listo.
+  function place(spot: { id: number; kind: LocationKind }) {
+    if (canReady && spot.kind === 'ready') void change('place', (c, o) => c.markReady(o.id, spot.id, o.version));
+    else if (!isAt(spot.id)) void change('place', (c, o) => c.moveGarments(o.id, spot.id, o.version));
+  }
+  const isAt = (locationId: number) => order.garments.every((g) => g.delivered_at || g.location_id === locationId);
+
+  const reopen = (unitId: number, title: string) =>
+    Alert.alert('Reabrir servicio', `"${title}" vuelve a quedar por hacer y el pedido regresa a costura.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Reabrir', onPress: () => void change('work', (c, o) => c.changeUnit(o.id, unitId, 'reopen', o.version)) },
+    ]);
+
+  const confirmDelivery = (why: string) => {
+    const count = order.garments.length;
+    const what = `${order.folio} de ${order.name}: ${count === 1 ? '1 prenda' : `${count} prendas`}.`;
+    Alert.alert('Entregar pedido', `${what}${why ? ` Falta ${missing}. Motivo: ${why}.` : ''} No se puede deshacer.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Entregar', onPress: () => void change('delivery', (c, o) => c.deliver(o.id, o.version, why)) },
+    ]);
+  };
+
+  const notice = (at: Part) =>
+    problem?.at === at ? <Text accessibilityLiveRegion="polite" className="mt-2 text-sm text-red-800">{problem.text}</Text> : null;
 
   return (
     <Screen bottom>
       <ScreenHeader title={order.name} subtitle={order.phone ? `${order.folio} · ${order.phone}` : order.folio} back />
       <ScrollView
         contentContainerClassName="px-5 pb-10"
+        keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}>
         {error ? <ErrorBox message={error} /> : null}
 
@@ -170,41 +253,77 @@ export default function PedidoScreen() {
               <Text className="text-[11px] font-semibold uppercase tracking-[2px] text-dorado">Entrega</Text>
               <Text className="font-serif text-[28px] leading-[32px] text-marfil">{localDue(order.due_local)}</Text>
             </View>
-            <Pressable
-              disabled={!canPlace}
-              onPress={() => setPlacing(!placing)}
-              className="max-w-[48%] rounded-[20px] bg-marfil/10 px-3 py-2.5 active:opacity-70">
+            <View className="max-w-[48%] rounded-[20px] bg-marfil/10 px-3 py-2.5">
               <View className="flex-row items-center">
                 <MapPin color={colors.dorado} size={14} strokeWidth={2} />
                 <Text className="ml-1.5 text-[11px] font-semibold uppercase text-dorado">Ubicación actual</Text>
               </View>
               <Text className="mt-0.5 text-[15px] font-semibold text-marfil">{order.state === 'delivered' ? 'Salida registrada' : places.join(' · ')}</Text>
-              {canPlace ? <Text className="text-xs text-marfil/75">{placing ? 'Cerrar' : unplaced ? 'Asignar' : 'Cambiar'}</Text> : null}
-            </Pressable>
+            </View>
           </View>
         </Rise>
-        {placing && canPlace ? (
-          <View className="mt-3 flex-row flex-wrap gap-y-2">
-            {spots.map((spot) => (
-              <Chip
-                key={spot.id}
-                label={spot.label}
-                active={order.garments.every((g) => g.delivered_at || g.location_id === spot.id)}
-                onPress={() => void place(spot.id)}
-              />
-            ))}
-            {loadingLocations ? <Text className="text-sm text-cafe/70">Cargando ubicaciones…</Text> : null}
-            {locationsError ? (
-              <Pressable onPress={retryLocations} accessibilityRole="button">
-                <Text className="text-sm text-red-800">{locationsError} Toca para reintentar.</Text>
-              </Pressable>
-            ) : !loadingLocations && spots.length === 0 ? (
-              <Text className="text-sm text-cafe/70">No hay ubicaciones activas. Se dan de alta en la PC.</Text>
-            ) : null}
+        {offline && !closed ? (
+          <Text className="mt-3 text-sm text-vino">Sin conexión con la PC: para cambiar el pedido hay que esperar a que vuelva.</Text>
+        ) : null}
+
+        {canPlace ? (
+          <View className="mt-3">
+            <Card>
+              <Text className="font-serif text-xl text-cafe">{canReady ? 'Marcar listo' : unplaced ? 'Asigna la ubicación' : 'Mover de lugar'}</Text>
+              {canReady ? <Text className="text-xs text-cafe/70">Al elegir un lugar del rack, el pedido queda listo para recoger.</Text> : null}
+              {SPOT_GROUPS.map(([kind, title]) => {
+                const group = spots.filter((spot) => spot.kind === kind);
+                if (group.length === 0) return null;
+                return (
+                  <View key={kind} className="mt-3">
+                    <Text className="mb-1.5 text-xs font-semibold text-cafe/70">{title}</Text>
+                    <View className="gap-2">
+                      {spotRows(group).map((row) => (
+                        <View key={row[0].id} className="flex-row flex-wrap gap-2">
+                          {row.map((spot) => {
+                            const active = isAt(spot.id);
+                            return (
+                              <Pressable
+                                key={spot.id}
+                                onPress={() => place(spot)}
+                                disabled={locked}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${title}: ${spot.label}`}
+                                accessibilityState={{ selected: active, disabled: locked }}
+                                className={`min-h-[44px] min-w-[56px] items-center justify-center rounded-full border px-4 active:opacity-70 ${active ? 'border-cafe bg-cafe' : 'border-dorado/60 bg-marfil'} ${locked ? 'opacity-40' : ''}`}>
+                                <Text className={`text-sm ${active ? 'font-semibold text-marfil' : 'text-cafe'}`}>{spot.short}</Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                );
+              })}
+              {canReady && !unplaced ? (
+                <Pressable
+                  onPress={() => void change('place', (c, o) => c.markReady(o.id, null, o.version))}
+                  disabled={locked}
+                  accessibilityRole="button"
+                  className={`mt-3 h-12 items-center justify-center rounded-full border-[1.5px] border-cafe active:opacity-70 ${locked ? 'opacity-40' : ''}`}>
+                  <Text className="text-sm font-semibold text-cafe">Marcar listo donde está</Text>
+                </Pressable>
+              ) : null}
+              {locationsError ? (
+                <Pressable onPress={retryLocations} accessibilityRole="button">
+                  <Text className="mt-2 text-sm text-red-800">{locationsError} Toca para reintentar.</Text>
+                </Pressable>
+              ) : loadingLocations ? (
+                <Text className="mt-2 text-sm text-cafe/70">Cargando ubicaciones…</Text>
+              ) : spots.length === 0 ? (
+                <Text className="mt-2 text-sm text-cafe/70">{can('settings.manage') ? 'Todavía no hay estantes. Agrega el primero aquí abajo.' : 'Todavía no hay estantes. Pide a Administración que los agregue.'}</Text>
+              ) : null}
+              {can('settings.manage') ? <AddSpot disabled={locked} onDone={retryLocations} /> : null}
+              {notice('place')}
+            </Card>
           </View>
         ) : null}
-        {moving ? <Text className="mt-2 text-sm text-cafe/70">Guardando en la PC…</Text> : null}
-        {moveError ? <Text className="mt-2 text-sm text-red-800">{moveError}</Text> : null}
 
         <View className="mt-3">
           <Card>
@@ -238,18 +357,38 @@ export default function PedidoScreen() {
               {done + (review ? 1 : 0)}/{steps}
             </Text>
           </View>
-          {order.units.map((unit, index) => (
-            <Step
-              key={unit.id}
-              title={`${unit.description}${unit.garment ? ` — ${unit.garment}` : ''}`}
-              meta={unit.worker ? `Asignado a ${unit.worker}` : undefined}
-              note={unit.notes || undefined}
-              done={Boolean(unit.completed_at)}
-              current={index === current}
-              last={false}
-            />
-          ))}
-          <Step title="Revisión de calidad" done={review} current={current === order.units.length} last />
+          {order.units.map((unit, index) => {
+            const title = `${unit.description}${unit.garment ? ` — ${unit.garment}` : ''}`;
+            const action = unitAction(order, unit, can);
+            return (
+              <Step
+                key={unit.id}
+                title={title}
+                meta={unit.worker ? `Asignado a ${unit.worker}` : undefined}
+                note={unit.notes || undefined}
+                done={Boolean(unit.completed_at)}
+                current={index === current}
+                last={false}
+                disabled={locked}
+                action={
+                  action === 'complete'
+                    ? { label: 'Marcar terminado', onPress: () => void change('work', (c, o) => c.changeUnit(o.id, unit.id, 'complete', o.version)) }
+                    : action === 'reopen'
+                      ? { label: 'Reabrir', quiet: true, onPress: () => reopen(unit.id, title) }
+                      : undefined
+                }
+              />
+            );
+          })}
+          <Step
+            title="Revisión de calidad"
+            done={review}
+            current={current === order.units.length}
+            last
+            disabled={locked}
+            action={canReview(order, can) ? { label: 'Aprobar revisión', onPress: () => void change('work', (c, o) => c.approveReview(o.id, o.version)) } : undefined}
+          />
+          {notice('work')}
         </Rise>
 
         {money_ ? (
@@ -288,6 +427,52 @@ export default function PedidoScreen() {
           </View>
         ) : null}
 
+        {delivery ? (
+          <View className="mt-3">
+            {delivery === 'normal' ? (
+              <Pressable
+                onPress={() => confirmDelivery('')}
+                disabled={locked}
+                accessibilityRole="button"
+                className={`h-14 items-center justify-center rounded-full bg-dorado active:opacity-80 ${locked ? 'opacity-40' : ''}`}>
+                <Text className="text-base font-semibold text-cafe">Entregar pedido</Text>
+              </Pressable>
+            ) : order.state === 'ready' ? (
+              <Text className="text-sm text-cafe">Para entregar falta {missing}.</Text>
+            ) : null}
+            {delivery === 'exception' ? (
+              <>
+                <Pressable onPress={() => setExcepting(!excepting)} accessibilityRole="button" className="min-h-[44px] justify-center self-start active:opacity-70">
+                  <Text className="text-sm text-cafe/70 underline">{excepting ? 'Cancelar excepción' : 'Entregar con excepción'}</Text>
+                </Pressable>
+                {excepting ? (
+                  <View>
+                    <Text className="mb-1 text-sm text-cafe">Falta {missing}. Escribe por qué se entrega así.</Text>
+                    <TextInput
+                      accessibilityLabel="Motivo de la excepción"
+                      className="rounded-lg border border-dorado bg-crema px-3 py-2.5 text-cafe"
+                      value={reason}
+                      onChangeText={setReason}
+                      editable={!busy}
+                      placeholder="Motivo"
+                      placeholderTextColor="#392B2480"
+                      maxLength={300}
+                    />
+                    <Pressable
+                      onPress={() => confirmDelivery(reason.trim())}
+                      disabled={locked || !reason.trim()}
+                      accessibilityRole="button"
+                      className={`mt-2 h-12 items-center justify-center rounded-full border-[1.5px] border-cafe active:opacity-70 ${locked || !reason.trim() ? 'opacity-40' : ''}`}>
+                      <Text className="text-sm font-semibold text-cafe">Autorizar entrega</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </>
+            ) : null}
+          </View>
+        ) : null}
+        {notice('delivery')}
+
         {order.movements && order.movements.length > 0 ? (
           <View className="mt-5">
             <Text className="mb-1 font-serif text-xl text-cafe">Movimientos</Text>
@@ -298,12 +483,6 @@ export default function PedidoScreen() {
             ))}
           </View>
         ) : null}
-
-        {closed ? null : (
-          <Text className="mt-6 text-center text-xs text-cafe/50">
-            Cambiar estados y entregar llega en las siguientes fases.
-          </Text>
-        )}
       </ScrollView>
     </Screen>
   );

@@ -13,6 +13,7 @@ import { saveClients } from '../src/sync/cache';
 import { savePendingExpense } from '../src/sync/expenses';
 import { enqueueOrder, listOutbox, markFailed, markSent } from '../src/sync/outbox';
 import { savePending } from '../src/sync/payments';
+import { clearTicketDue, listTicketsDue } from '../src/sync/tickets';
 import { createTestDb } from './helpers/testDb';
 
 const mockUseAuth = jest.fn();
@@ -35,7 +36,7 @@ const mockOpen = jest.fn();
 jest.mock('@react-native-community/datetimepicker', () => ({ DateTimePickerAndroid: { open: (o: unknown) => mockOpen(o) } }));
 jest.mock('react-native-safe-area-context', () => {
   const { View } = jest.requireActual('react-native');
-  return { SafeAreaView: View, SafeAreaProvider: View };
+  return { SafeAreaView: View, SafeAreaProvider: View, useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) };
 });
 
 /* eslint-disable import/first */
@@ -43,6 +44,8 @@ import NuevoPedidoScreen from '../app/nuevo-pedido';
 import PendientesScreen from '../app/pendientes';
 import CuentaScreen from '../app/cuenta';
 import { SyncStatus } from '../src/components/SyncStatus';
+import { TabIsland } from '../src/components/TabIsland';
+import { TicketsNotice } from '../src/components/TicketsNotice';
 /* eslint-enable import/first */
 
 const SALE = ['orders.create', 'orders.schedule', 'prices.authorize'];
@@ -142,11 +145,16 @@ afterEach(() => {
 async function fillValidOrder(tree: ReactTestRenderer) {
   await type(tree, 'Nombre de la clienta', 'Clienta Ficticia');
   await type(tree, 'Celular de la clienta', '81 0000 0009');
+  await press(tree, 'Continuar');
   await type(tree, 'Servicio 1', 'basti');
   await press(tree, 'Bastilla');
   await type(tree, 'Precio 1', '300');
   await press(tree, '12:00');
 }
+
+// Paso en el que va el pedido, según el indicador de arriba.
+const stepOf = (tree: ReactTestRenderer) =>
+  tree.root.findAll((n) => /^Paso \d/.test(n.props.accessibilityLabel ?? '') && n.props.accessibilityState?.selected)[0].props.accessibilityLabel;
 
 describe('Nuevo pedido', () => {
   it('sugiere servicios activos al escribir y muestra el horario, sin medidas, motivo ni ubicación', async () => {
@@ -159,7 +167,6 @@ describe('Nuevo pedido', () => {
     const text = texts(tree);
     expect(text).toContain('lunes 7 de enero');
     expect(text).toContain('domingo cerrado');
-    expect(text).toContain('Los detalles del servicio pueden aparecer en tickets emitidos desde la PC.');
     for (const gone of ['Medidas', 'Motivo de horario especial', 'Ubicación de las prendas', 'Mesa de práctica', 'una por renglón']) {
       expect(text).not.toContain(gone);
     }
@@ -178,11 +185,13 @@ describe('Nuevo pedido', () => {
     setup({}, SALE, { config: async () => ({ ...CONFIG, catalog: [{ id: 3, name: 'Bastilla', active: 1, unit_minor: 25050 }] }) });
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree); // escribe 300 en el precio
-    await press(tree, '50 %');
-    await press(tree, 'Guardar pedido');
+    await press(tree, 'Continuar');
+    expect(stepOf(tree)).toBe('Paso 2 de 4: Servicio');
     expect(texts(tree)).toContain('El precio de Bastilla en la PC es $250.50. Escribe el motivo del cambio.');
     expect(await listOutbox(db, 1)).toHaveLength(0);
     await type(tree, 'Motivo del precio 1', 'Tela gruesa');
+    await press(tree, 'Continuar');
+    await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
     const [item] = await listOutbox(db, 1);
     expect((JSON.parse(item.payload) as NewOrderPayload).items[0]).toMatchObject({ unit_minor: 30000, price_reason: 'Tela gruesa' });
@@ -201,11 +210,32 @@ describe('Nuevo pedido', () => {
     expect(fieldValue(tree, 'Precio 1')).toBe('260');
   });
 
+  it('el tabulador de la PC se ve completo con precios y al elegir pone nombre y precio', async () => {
+    setup({}, SALE, { config: async () => ({ ...CONFIG, catalog: [
+      { id: 3, name: 'Bastilla', active: 1, unit_minor: 25050 },
+      { id: 4, name: 'Servicio retirado', active: 0, unit_minor: 100 },
+      { id: 5, name: 'Parche', active: 1, unit_minor: null },
+    ] }) });
+    const tree = await render(<NuevoPedidoScreen />);
+    expect(texts(tree)).toContain('Bastilla | $250.50 | Parche | Sin precio');
+    expect(texts(tree)).not.toContain('Servicio retirado');
+    await type(tree, 'Servicio 1', 'Otra cosa');
+    expect(texts(tree)).not.toContain('Sin precio'); // al escribir se esconde
+    await type(tree, 'Precio 1', '99');
+    await press(tree, 'Ver tabulador');
+    await press(tree, 'Bastilla');
+    expect(fieldValue(tree, 'Servicio 1')).toBe('Bastilla');
+    expect(fieldValue(tree, 'Precio 1')).toBe('250.50');
+    expect(texts(tree)).toContain('Ver tabulador'); // se cierra solo
+    expect(texts(tree)).not.toContain('Sin precio');
+  });
+
   it('la ayuda 50 % llena el anticipo con la mitad del total', async () => {
     setup();
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
-    expect(texts(tree)).toContain('Total: $300.00');
+    expect(texts(tree)).toContain('Total | $300.00');
+    await press(tree, 'Continuar');
     await press(tree, '50 %');
     expect(fieldValue(tree, 'Anticipo')).toBe('150');
   });
@@ -214,8 +244,12 @@ describe('Nuevo pedido', () => {
     const state = setup();
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
+    await press(tree, 'Agregar detalle');
+    expect(texts(tree)).toContain('Puede aparecer en tickets emitidos desde la PC.');
     await type(tree, 'Detalle del servicio 1', 'Acabado a mano');
+    await press(tree, 'Agregar notas del taller');
     await type(tree, 'Notas', 'Largo: 90 cm');
+    await press(tree, 'Continuar');
     await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
 
@@ -242,17 +276,19 @@ describe('Nuevo pedido', () => {
     setup({ syncNow }, [...SALE, 'tickets.issue']);
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
+    await press(tree, 'Continuar');
     await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
-    expect(mockRouter.replace).toHaveBeenCalledWith('/ticket/55');
+    expect(mockRouter.replace).toHaveBeenCalledWith('/ticket/55?nuevo=1');
   });
 
-  it('si tocan dos veces y falla la conexión después de encolar, abre Pendientes una sola vez', async () => {
+  it('si tocan dos veces y falla la conexión después de encolar, abre el comprobante una sola vez', async () => {
     const refreshQueue = jest.fn().mockRejectedValue(new Error('No se pudo leer el conteo'));
     const syncNow = jest.fn().mockRejectedValue(new Error('No se pudo confirmar la respuesta'));
     setup({ refreshQueue, syncNow }, [...SALE, 'tickets.issue']);
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
+    await press(tree, 'Continuar');
     await press(tree, '50 %');
     const save = button(tree, 'Guardar pedido');
     await act(async () => {
@@ -262,18 +298,19 @@ describe('Nuevo pedido', () => {
     expect(await listOutbox(db, 1)).toHaveLength(1);
     expect(syncNow).toHaveBeenCalledTimes(1);
     expect(mockRouter.replace).toHaveBeenCalledTimes(1);
-    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
+    expect(mockRouter.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/ticket\/provisional\?key=nc-.+&nuevo=1$/));
   });
 
-  it('si ya está sin conexión, abre Pendientes antes de que termine el intento de sincronizar', async () => {
+  it('si ya está sin conexión, abre el comprobante antes de que termine el intento de sincronizar', async () => {
     const syncNow = jest.fn(() => new Promise<void>(() => {}));
     setup({ offline: true, syncNow }, [...SALE, 'tickets.issue']);
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
+    await press(tree, 'Continuar');
     await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
     expect(syncNow).toHaveBeenCalledTimes(1);
-    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
+    expect(mockRouter.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/ticket\/provisional\?key=nc-.+&nuevo=1$/));
     expect(await listOutbox(db, 1)).toHaveLength(1);
   });
 
@@ -283,6 +320,7 @@ describe('Nuevo pedido', () => {
     setup({ syncNow }, [...SALE, 'tickets.issue']);
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
+    await press(tree, 'Continuar');
     await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
     expect(syncNow).toHaveBeenCalledTimes(1);
@@ -293,19 +331,34 @@ describe('Nuevo pedido', () => {
     expect(await listOutbox(db, 1)).toHaveLength(1);
   });
 
-  it('si la PC no responde en 3 segundos, no se queda esperando: va a Pendientes', async () => {
+  it('si la PC no responde en 3 segundos, no se queda esperando: da el comprobante provisional', async () => {
     const syncNow = jest.fn(() => new Promise<void>(() => {})); // la PC nunca contesta
     setup({ syncNow }, [...SALE, 'tickets.issue']);
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
+    await press(tree, 'Continuar');
     await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
     expect(texts(tree)).toContain('Enviando a la PC…');
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 3200));
     });
-    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
+    expect(mockRouter.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/ticket\/provisional\?key=nc-.+&nuevo=1$/));
     expect((await listOutbox(db, 1))[0].status).toBe('pending'); // ya quedó guardado en el celular
+  });
+
+  it('si la PC lo rechaza no da comprobante: va a Pendientes', async () => {
+    const syncNow = jest.fn(async () => {
+      const [item] = await listOutbox(db, 1);
+      await markFailed(db, item.id, 'conflict', 'Ya hay un cliente con ese nombre o celular.', new Date().toISOString());
+    });
+    setup({ syncNow }, [...SALE, 'tickets.issue']);
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, 'Continuar');
+    await press(tree, '50 %');
+    await press(tree, 'Guardar pedido');
+    expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
   });
 
   it('sin permiso de tickets va a Pendientes aunque ya se haya enviado', async () => {
@@ -316,6 +369,7 @@ describe('Nuevo pedido', () => {
     setup({ syncNow });
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
+    await press(tree, 'Continuar');
     await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
     expect(mockRouter.replace).toHaveBeenCalledWith('/pendientes');
@@ -325,6 +379,7 @@ describe('Nuevo pedido', () => {
     setup();
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
+    await press(tree, 'Continuar');
     await press(tree, '50 %');
     await pick(tree, 'Día de entrega', new Date(2030, 0, 8, 9, 0));
     expect(texts(tree)).toContain('martes 8 de enero');
@@ -340,7 +395,8 @@ describe('Nuevo pedido', () => {
   it('no guarda si faltan datos y dice qué falta', async () => {
     setup();
     const tree = await render(<NuevoPedidoScreen />);
-    await press(tree, 'Guardar pedido');
+    await press(tree, 'Continuar');
+    expect(stepOf(tree)).toBe('Paso 1 de 4: Clienta');
     expect(texts(tree)).toContain('Escribe el nombre de la clienta');
     expect(texts(tree)).toContain(' (!)');
     expect(await listOutbox(db, 1)).toHaveLength(0);
@@ -353,16 +409,37 @@ describe('Nuevo pedido', () => {
     setup();
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
-    await press(tree, '50 %');
     await pick(tree, 'Hora de entrega', new Date(2030, 0, 7, 20, 0));
     expect(texts(tree)).toContain('20:00');
-    await press(tree, 'Guardar pedido');
+    await press(tree, 'Continuar');
+    expect(stepOf(tree)).toBe('Paso 2 de 4: Servicio');
     expect(texts(tree)).toContain('fuera del horario');
     expect(await listOutbox(db, 1)).toHaveLength(0);
     await pick(tree, 'Hora de entrega', new Date(2030, 0, 7, 13, 30));
+    await press(tree, 'Continuar');
+    await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
     const [item] = await listOutbox(db, 1);
     expect((JSON.parse(item.payload) as NewOrderPayload).due_local).toBe('2030-01-07T13:30');
+  });
+
+  it('avanza por ventanas, resume el pedido en Cobro y regresa sin perder lo escrito', async () => {
+    setup();
+    const tree = await render(<NuevoPedidoScreen />);
+    await fillValidOrder(tree);
+    await press(tree, 'Continuar');
+    expect(stepOf(tree)).toBe('Paso 3 de 4: Cobro');
+    expect(texts(tree)).toContain('1 × Bastilla');
+    const label = (text: string) => tree.root.findAll((n) => n.props.accessibilityLabel === text && typeof n.props.onPress === 'function')[0];
+    await act(async () => label('Volver').props.onPress());
+    expect(stepOf(tree)).toBe('Paso 2 de 4: Servicio');
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    await act(async () => label('Cantidad 1: agregar uno').props.onPress());
+    expect(texts(tree)).toContain('2 × Bastilla');
+    await act(async () => label('Paso 1 de 4: Clienta, hecho').props.onPress());
+    expect(fieldValue(tree, 'Nombre de la clienta')).toBe('Clienta Ficticia');
+    await act(async () => label('Volver').props.onPress());
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
   });
 
   it('avisa de clienta duplicada y solo guarda si se confirma que es otra', async () => {
@@ -370,13 +447,12 @@ describe('Nuevo pedido', () => {
     setup();
     const tree = await render(<NuevoPedidoScreen />);
     await fillValidOrder(tree);
-    await press(tree, '50 %');
     expect(texts(tree)).toContain('ya está registrada');
-    await press(tree, 'Guardar pedido');
-    expect(texts(tree)).toContain('Es otra clienta');
-    expect(await listOutbox(db, 1)).toHaveLength(0);
-
+    expect(stepOf(tree)).toBe('Paso 1 de 4: Clienta'); // no avanza hasta aclararlo
     await press(tree, 'Es otra clienta');
+    await press(tree, 'Continuar');
+    await press(tree, 'Continuar');
+    await press(tree, '50 %');
     await press(tree, 'Guardar pedido');
     const [item] = await listOutbox(db, 1);
     expect((JSON.parse(item.payload) as NewOrderPayload).client.confirm_new).toBe(true);
@@ -394,9 +470,11 @@ describe('Nuevo pedido', () => {
     expect(texts(tree)).not.toContain('Clienta Registrada · 8100000002');
     await type(tree, 'Nombre de la clienta', 'Clienta Reg');
     await press(tree, 'Clienta Registrada · 8100000002');
+    await press(tree, 'Continuar');
     await type(tree, 'Servicio 1', 'Bastilla');
     await type(tree, 'Precio 1', '300');
     await press(tree, '12:00');
+    await press(tree, 'Continuar');
     await press(tree, 'Pago completo');
     await press(tree, 'Guardar pedido');
     const payload = JSON.parse((await listOutbox(db, 1))[0].payload) as NewOrderPayload;
@@ -481,9 +559,48 @@ describe('Pendientes por enviar', () => {
     expect(state.syncNow).toHaveBeenCalledWith(false);
   });
 
+  it('lo que falta enviar ofrece el comprobante provisional solo con permiso', async () => {
+    await queue('Clienta Uno', 'nc-prueba-uno-0001');
+    setup({}, ['tickets.issue']);
+    await press(await render(<PendientesScreen />), 'Comprobante provisional');
+    expect(mockRouter.push).toHaveBeenCalledWith('/ticket/provisional?key=nc-prueba-uno-0001');
+    setup({}, []);
+    expect(texts(await render(<PendientesScreen />))).not.toContain('Comprobante provisional');
+  });
+
+  it('avisa de quién falta el ticket con QR hasta que se confirma', async () => {
+    const id = await queue('Clienta Uno', 'nc-prueba-uno-0001');
+    await markSent(db, id, 55, 'NC-000055', new Date().toISOString());
+    const state = setup({}, ['tickets.issue']);
+    const tree = await render(<PendientesScreen />);
+    expect(texts(tree)).toContain('Falta mandar su ticket con QR · NC-000055');
+    expect(texts(tree)).not.toContain('Enviado · NC-000055'); // no sale dos veces
+    await press(tree, 'Mandar ticket');
+    expect(mockRouter.push).toHaveBeenCalledWith('/ticket/55');
+    await press(tree, 'Ya lo mandé');
+    expect(await listTicketsDue(db, 1)).toEqual([]);
+    expect(state.refreshQueue).toHaveBeenCalled();
+    setup({}, []);
+    await markSent(db, id, 55, 'NC-000055', new Date().toISOString());
+    expect(texts(await render(<PendientesScreen />))).not.toContain('Falta mandar');
+  });
+
+  it('Inicio avisa cuántos tickets faltan, solo a quien puede darlos', async () => {
+    const sync = { running: false, pending: 0, needsReview: 0, tickets: 2, lastSync: null, error: null, version: 0 };
+    setup({ sync }, ['tickets.issue']);
+    const tree = await render(<TicketsNotice />);
+    await press(tree, 'Falta mandar 2 tickets con QR');
+    expect(mockRouter.push).toHaveBeenCalledWith('/pendientes');
+    setup({ sync }, []);
+    expect(texts(await render(<TicketsNotice />))).toBe('');
+    setup({ sync: { ...sync, tickets: 0 } }, ['tickets.issue']);
+    expect(texts(await render(<TicketsNotice />))).toBe('');
+  });
+
   it('lo ya enviado ofrece mandar el ticket solo con permiso', async () => {
     const id = await queue('Clienta Uno', 'nc-prueba-uno-0001');
     await markSent(db, id, 55, 'NC-000055', new Date().toISOString());
+    await clearTicketDue(db, 1, 55);
     setup({}, ['tickets.issue']);
     const tree = await render(<PendientesScreen />);
     expect(texts(tree)).toContain('Enviado · NC-000055');
@@ -609,6 +726,34 @@ describe('Indicador de sincronización', () => {
       },
     });
     const text = texts(await render(<NuevoPedidoScreen />));
-    expect(text).toContain('Guardar pedido');
+    expect(text).toContain('Continuar');
+  });
+});
+
+describe('isla de pestañas', () => {
+  const NAMES = ['index', 'pedidos', 'agenda', 'ventas'];
+  const island = () => {
+    const props = {
+      state: { index: 0, routes: NAMES.map((name) => ({ key: name, name })) },
+      navigation: { emit: () => ({ defaultPrevented: false }), navigate: jest.fn() },
+    };
+    return <TabIsland {...(props as unknown as Parameters<typeof TabIsland>[0])} />;
+  };
+  const plus = (tree: ReactTestRenderer) =>
+    tree.root.findAll((n) => n.props.accessibilityLabel === 'Nuevo pedido' && typeof n.props.onPress === 'function');
+
+  it('el círculo del centro abre un pedido nuevo', async () => {
+    setup({}, [...SALE, 'orders.read', 'agenda.read', 'sales.read']);
+    const tree = await render(island());
+    expect(texts(tree)).toBe('Inicio | Pedidos | Agenda | Ventas');
+    await act(async () => plus(tree)[0].props.onPress());
+    expect(mockRouter.push).toHaveBeenCalledWith('/nuevo-pedido');
+  });
+
+  it('quien no registra ventas no ve el círculo ni las pestañas sin permiso', async () => {
+    setup({}, ['orders.read', 'agenda.read']);
+    const tree = await render(island());
+    expect(texts(tree)).toBe('Inicio | Pedidos | Agenda');
+    expect(plus(tree)).toHaveLength(0);
   });
 });

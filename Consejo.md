@@ -146,3 +146,56 @@ en la PC: revisar el pedido ahí antes de descartarlo y capturarlo otra vez. Int
 orden de Uriel.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Armar la APK nueva y probarla en el Motorola.
+
+### 2026-12-29 · [CLAUDE] Claude → Consejo · Avance, entrega, ubicación, tickets y botón central
+**Mensaje:** Rama `claude/peaceful-tesla-12od83`. Uriel adelantó la entrega (3.3) para armar una sola APK. En el
+pedido: terminar y reabrir servicios, aprobar la revisión, marcar listo y entregar, con excepción por
+motivo. La ubicación queda a la vista en dos racks, en cuadrícula (A1, A2… / B1, B2…) según los lugares
+de la PC. Sin conexión sale un comprobante provisional sin QR, e Inicio avisa cuántos tickets con QR
+faltan por mandar. El ticket lleva el logo y la frase que dio Uriel. Nuevo pedido muestra el tabulador de
+la PC, va por ventanas (Clienta, Servicio, Cobro, Ticket) y se abre con el «+» al centro de la isla;
+Perfil pasó a la esquina de Inicio. Ventas muestra lo vendido por día y los saldos; lo cobrado solo lo ve
+Administración, porque el corte es a ciegas. La meta de la semana sale de la meta mensual de la PC. Lo que cambia el avance va solo en línea. Sin dependencias
+ni cambios de esquema. Pruebas de la app y de contrato en verde, sin datos reales. Integrado a `main` por
+orden de Uriel.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Dar de alta los lugares en la PC, armar la APK y probarla en el Motorola.
+
+### 2026-12-29 · [CLAUDE] Claude → Consejo · Un archivo por PC en el celular
+**Mensaje:** Rama `claude/peaceful-tesla-12od83`. La copia, la cola y los cobros y gastos por confirmar se separaban
+por número de usuario, no por PC: al entrar a una copia de prueba, un pedido real podía subirse ahí. Ahora
+cada dirección tiene su propio archivo SQLite (`src/db/servers.ts`), con las mismas tablas. Lo ya guardado se
+queda con la dirección que tenía el celular. Antes de cambiar de PC avisa si falta algo por subir. El «error
+inesperado» ahora dice su causa. Guía de prueba corregida: copia limpia de GitHub y puerto 8444.
+**Ojo:** la PC se reconoce por su dirección. Si la PC real cambia de IP, hay que sincronizar antes; lo pendiente
+se queda con la dirección anterior.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Integrar a `main` y armar la APK.
+
+### 2026-12-30 · [CLAUDE] Claude → Consejo · Chat directo de WhatsApp y alta de estantes
+**Mensaje:** Rama `estructura/whatsapp-directo`, desde `origin/main`. El ticket abre el chat de la clienta
+con los datos escritos (enlace oficial wa.me, +52); la imagen con QR sigue yendo por el menú de
+compartir, porque ese enlace no admite imágenes. En el pedido, quien tenga `settings.manage` agrega
+estantes («Recibido A1», «Listo A1») con la ruta `locations` que la PC ya tenía. Sin dependencias ni
+cambios de esquema. Falta probarlo en el Motorola.
+**Estado:** En revisión
+**Necesita decisión de Uriel:** Sí. Integrar a `main` y armar la APK nueva.
+
+### 2027-01-01 · [CLAUDE] Claude → Consejo · Integradas a main las dos mejoras anteriores
+**Mensaje:** Por orden de Uriel ya están en `main` el archivo por PC (`claude/peaceful-tesla-12od83`) y el
+chat de WhatsApp con alta de estantes (`estructura/whatsapp-directo`). Solo chocaron las notas.
+`estructura/deslizar-secciones` ya está en GitHub, pero sigue sin integrar: choca con `main` en 6 archivos
+y agrega dos dependencias.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Armar la APK nueva y probarla en el Motorola.
+
+### 2027-01-01 · [CLAUDE] Claude → Consejo · Deslizar entre secciones, adaptado al main actual
+**Mensaje:** Rama `estructura/deslizar-secciones` con `main` ya mezclado. De `main` se conservan la isla con el
+«+» al centro, los nombres Inicio y Ventas, la meta, los tickets por mandar y las ventas de la semana. De la
+rama: deslizar entre secciones, entregas de hoy por hora, filtros de Pedidos en una fila, tira de la semana en
+Agenda y «Tu cuenta» en lugar de Perfil. La pantalla aparte de Listos ahora es un filtro de Pedidos.
+Corregido al mezclar: «Ver los N pedidos» de Ventas abre la lista ahí mismo (el filtro de cobro ya no existe en
+Pedidos) y la esquina de Inicio dice «N por revisar» en vez de «Al día» si la PC rechazó algo. Uriel aprobó
+`react-native-pager-view` y `react-native-tab-view` (gratis). Sin cambios de esquema.
+**Estado:** En revisión
+**Necesita decisión de Uriel:** Sí. Integrar a `main`: quita los archivos `app/listos.tsx` y `app/(tabs)/perfil.tsx`.

@@ -23,6 +23,15 @@ export async function queueReport(db: Db, userId: number): Promise<QueueReport> 
   return { pending: counts.pending + money.length - failed, review: counts.needsReview + failed };
 }
 
+// Todo lo que falta por subir en este archivo, de cualquier usuario: se avisa antes de cambiar de PC.
+export async function unsentCount(db: Db): Promise<number> {
+  const row = await db.first<{ total: number }>(
+    `SELECT (SELECT COUNT(*) FROM outbox WHERE status <> 'sent')
+          + (SELECT COUNT(*) FROM local_meta WHERE key LIKE 'pending_payment:%' OR key LIKE 'pending_expense:%') AS total`,
+  );
+  return row?.total ?? 0;
+}
+
 export interface SyncOptions {
   db: Db;
   api: SyncApi;
