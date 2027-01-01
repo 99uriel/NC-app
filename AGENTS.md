@@ -46,7 +46,7 @@ Al inicio de cada entrada en `Consejo.md` (cuando exista) y como
 - `[CLAUDE] Claude`
 - `[GEMINI] Gemini` — manual, por Uriel
 
-## Pendientes (actualizado 29 dic 2026 por [CLAUDE] Claude)
+## Pendientes (actualizado 1 ene 2027 por [CLAUDE] Claude)
 
 Contexto completo para retomar: `docs/contexto/README.md`.
 
@@ -55,6 +55,8 @@ Contexto completo para retomar: `docs/contexto/README.md`.
    racks por letra y número (ejemplo: «Recibido A1»); no dar por hecho el estante por días.
 2. **Armar otra APK** e instalarla encima: la del 29 dic 2026 todavía no guarda un archivo por PC
    (`src/db/servers.ts`). Hasta entonces, no conectar a una copia de prueba un celular con datos reales.
+   Uriel regresa el 12 ene 2027: no armarla antes. Correr `npm ci` primero, porque deslizar entre
+   secciones agregó dos dependencias.
 3. **Prueba en el Motorola** con `docs/guia-prueba-noche.md`: folio de $600 con abono de $300 sin
    duplicar, comprobante sin conexión y pedido completo de recepción a entrega. Hasta que Uriel la
    revise: nada de datos reales.

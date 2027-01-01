@@ -41,7 +41,7 @@ datos reales hasta que Uriel revise la prueba en el Motorola.**
 2. En el Motorola, abrir el folio > Registrar cobro > $300 > Transferencia > Registrar.
 3. Ver en la app y en la web de la PC: **un solo cobro de $300** y **saldo de $300**.
 4. Corte de conexión: repetir con otro folio, apagar el Wi-Fi justo al tocar "Registrar". La app
-   dice "por confirmar". Encender el Wi-Fi y esperar o tocar "Sincronizar ahora": sigue habiendo
+   dice "por confirmar". Encender el Wi-Fi y esperar o jalar hacia abajo en Pendientes: sigue habiendo
    un solo cobro en la PC.
 
 ## 3.2 Liquidación — HECHO en `estructura/fase3-liquidacion`

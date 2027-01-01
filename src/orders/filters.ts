@@ -2,23 +2,21 @@ import type { NcClient } from '../api/client';
 import type { Balances, OrderList, OrderSummary } from '../api/types';
 import { normalizeName } from '../sync/cache';
 
-// Los cuatro recuadros de Pedidos. 'pending' y 'ready' los filtra la PC; 'unassigned' y
-// 'unpaid' no existen en la PC y los arma la app.
-export const BOARD: readonly (readonly [string, string])[] = [
-  ['unassigned', 'Por asignar'],
-  ['pending', 'Pendientes de hacer'],
-  ['unpaid', 'Pendientes de cobro'],
-  ['ready', 'Listos por recoger'],
+// Fila de filtros de Pedidos. Las claves son las que acepta /api/operativo/orders?state=,
+// salvo 'unassigned', que no existe en la PC y lo arma la app.
+export const FILTER_CHIPS: readonly (readonly [string, string])[] = [
+  ['all', 'Todos'],
+  ['today', 'Hoy'],
+  ['overdue', 'Atrasados'],
+  ['pending', 'En taller'],
+  ['unassigned', 'Sin lugar'],
+  ['ready', 'Listos'],
 ];
 
-// Filtros que manda Inicio. Las claves son las que acepta /api/operativo/orders?state=
-export const DELIVERY_FILTERS: readonly (readonly [string, string])[] = [
-  ['today', 'Entregas de hoy'],
-  ['tomorrow', 'Entregas de mañana'],
-  ['overdue', 'Entregas atrasadas'],
-];
+// Filtros que manda Hoy sin chip propio: aparecen como un chip extra que se quita al tocarlo.
+export const EXTRA_FILTERS: readonly (readonly [string, string])[] = [['tomorrow', 'Mañana']];
 
-const VALID = new Set([...BOARD, ...DELIVERY_FILTERS].map(([key]) => key));
+const VALID = new Set([...FILTER_CHIPS, ...EXTRA_FILTERS].map(([key]) => key));
 
 export function validFilter(value: unknown): string {
   return typeof value === 'string' && VALID.has(value) ? value : 'all';

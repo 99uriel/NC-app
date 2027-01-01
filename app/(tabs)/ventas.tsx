@@ -15,7 +15,7 @@ import { Card, ErrorBox, lift, Loading, Screen, ScreenHeader, Seam } from '../..
 import { addDays, dayInZone, dueCaption, longDay, money, weekStart, WEEKDAYS_INITIAL } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
 import { weekGoal } from '../../src/orders/goal';
-import { nextNavigationToken, unpaidRows } from '../../src/orders/filters';
+import { unpaidRows } from '../../src/orders/filters';
 import { unpaidFromCache } from '../../src/sync/cache';
 import { colors } from '../../src/theme/colors';
 
@@ -112,7 +112,9 @@ function WeekSales({ sales, start, today, onWeek }: { sales: SalesPeriod | null;
   );
 }
 
-function Unpaid({ balances, onOrder, onAll }: { balances: Balances; onOrder: (id: number) => void; onAll: () => void }) {
+// Los saldos más grandes; el botón abre la lista completa aquí mismo.
+function Unpaid({ balances, onOrder }: { balances: Balances; onOrder: (id: number) => void }) {
+  const [all, setAll] = useState(false);
   const rows = useMemo(() => unpaidRows(balances, '').sort((a, b) => b.balance_minor - a.balance_minor), [balances]);
   return (
     <Card>
@@ -123,7 +125,7 @@ function Unpaid({ balances, onOrder, onAll }: { balances: Balances; onOrder: (id
         </View>
         <Text className={`font-serif text-[32px] leading-[36px] ${rows.length > 0 ? 'text-vino' : 'text-olivo'}`}>{money(balances.balance_minor)}</Text>
       </View>
-      {rows.slice(0, TOP_UNPAID).map((row, i) => (
+      {(all ? rows : rows.slice(0, TOP_UNPAID)).map((row, i) => (
         <View key={row.id}>
           {i > 0 ? <Seam /> : <View className="h-2" />}
           <Pressable onPress={() => onOrder(row.id)} accessibilityRole="button" className="min-h-[52px] flex-row items-center active:opacity-60">
@@ -136,8 +138,8 @@ function Unpaid({ balances, onOrder, onAll }: { balances: Balances; onOrder: (id
         </View>
       ))}
       {rows.length > TOP_UNPAID ? (
-        <Pressable onPress={onAll} accessibilityRole="button" className="mt-1 min-h-[44px] items-center justify-center rounded-full border border-cafe active:opacity-70">
-          <Text className="text-sm font-semibold text-cafe">Ver los {rows.length} pedidos</Text>
+        <Pressable onPress={() => setAll(!all)} accessibilityRole="button" className="mt-1 min-h-[44px] items-center justify-center rounded-full border border-cafe active:opacity-70">
+          <Text className="text-sm font-semibold text-cafe">{all ? 'Ver menos' : `Ver los ${rows.length} pedidos`}</Text>
         </Pressable>
       ) : null}
     </Card>
@@ -198,11 +200,7 @@ export default function VentasScreen() {
 
         {data ? (
           <View className="mt-3">
-            <Unpaid
-              balances={data.balances}
-              onOrder={(id) => router.push(`/pedido/${id}`)}
-              onAll={() => router.navigate({ pathname: '/pedidos', params: { state: 'unpaid', t: nextNavigationToken() } })}
-            />
+            <Unpaid balances={data.balances} onOrder={(id) => router.push(`/pedido/${id}`)} />
           </View>
         ) : null}
 

@@ -92,7 +92,7 @@ export default function PendientesScreen() {
     <Screen bottom>
       <ScreenHeader title="Pendientes por enviar" back />
       <View className="px-5 pb-3">
-        <SyncStatus link={false} />
+        <SyncStatus />
       </View>
       {error && !data ? (
         <ErrorBox message={error} onRefresh={retry} />
@@ -145,7 +145,8 @@ export default function PendientesScreen() {
           contentContainerClassName="px-5 pb-10"
           ItemSeparatorComponent={() => <View className="h-3" />}
           ListEmptyComponent={due.size > 0 ? null : <Empty text="No hay pedidos capturados en el celular." />}
-          refreshControl={<RefreshControl refreshing={sync.running} onRefresh={() => void syncNow(false)} />}
+          // Es la forma de sincronizar a mano: sube lo capturado y baja lo nuevo de la PC.
+          refreshControl={<RefreshControl refreshing={sync.running} onRefresh={() => void syncNow()} />}
           renderItem={({ item }) => {
             const review = item.status === 'conflict' || item.status === 'rejected';
             return (

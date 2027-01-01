@@ -169,6 +169,13 @@ Antes, en la copia de prueba de la PC: Perfil → Ubicaciones y servicios → ag
 4. Con saldo, la app debe decir cuánto falta cobrar y no dejar entregar sin motivo.
 5. Liquida el saldo → **Entregar pedido** → confirma. Debe decir "Salida registrada".
 
+### Deslizar entre secciones
+
+1. Desliza de lado: Inicio → Pedidos → Agenda → Ventas y de regreso. La barra de abajo debe seguirte.
+2. En Pedidos, desliza la fila de filtros; en Agenda, la tira de la semana. No deben cambiar de sección.
+3. Toca tu inicial en la esquina de Inicio: se abre **Tu cuenta**. Ahí está **Cerrar sesión**.
+4. En **Pendientes por enviar**, jala la lista hacia abajo: debe sincronizar.
+
 ### Estantes y chat de WhatsApp
 
 1. Con una cuenta de Administración, abre un folio → **Agregar estante** → `A1` → **Guardar estante**.

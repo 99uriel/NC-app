@@ -188,3 +188,15 @@ chat de WhatsApp con alta de estantes (`estructura/whatsapp-directo`). Solo choc
 y agrega dos dependencias.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Armar la APK nueva y probarla en el Motorola.
+
+### 2027-01-01 · [CLAUDE] Claude → Consejo · Deslizar entre secciones, adaptado al main actual
+**Mensaje:** Rama `estructura/deslizar-secciones` con `main` ya mezclado. De `main` se conservan la isla con el
+«+» al centro, los nombres Inicio y Ventas, la meta, los tickets por mandar y las ventas de la semana. De la
+rama: deslizar entre secciones, entregas de hoy por hora, filtros de Pedidos en una fila, tira de la semana en
+Agenda y «Tu cuenta» en lugar de Perfil. La pantalla aparte de Listos ahora es un filtro de Pedidos.
+Corregido al mezclar: «Ver los N pedidos» de Ventas abre la lista ahí mismo (el filtro de cobro ya no existe en
+Pedidos) y la esquina de Inicio dice «N por revisar» en vez de «Al día» si la PC rechazó algo. Uriel aprobó
+`react-native-pager-view` y `react-native-tab-view` (gratis). Sin cambios de esquema.
+Integrado a `main` por orden de Uriel, que aprobó quitar `app/listos.tsx` y `app/(tabs)/perfil.tsx`.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Armar la APK nueva (Uriel regresa el 12 ene 2027) y probar el gesto en el Motorola.

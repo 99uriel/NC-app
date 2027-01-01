@@ -12,7 +12,6 @@ import { createTestDb } from './helpers/testDb';
 
 const mockUseAuth = jest.fn();
 const mockPush = jest.fn();
-const mockNavigate = jest.fn();
 const mockOpen = jest.fn();
 jest.mock('../src/auth/AuthProvider', () => ({
   useAuth: () => mockUseAuth(),
@@ -22,7 +21,7 @@ jest.mock('../src/auth/AuthProvider', () => ({
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
   return {
-    useRouter: () => ({ push: mockPush, back: jest.fn(), navigate: mockNavigate }),
+    useRouter: () => ({ push: mockPush, back: jest.fn(), navigate: jest.fn() }),
     useLocalSearchParams: () => ({}),
     useFocusEffect: (callback: () => void | (() => void)) => useEffect(callback, [callback]),
   };
@@ -192,6 +191,8 @@ describe('Ventas', () => {
   it('ofrece Registrar gasto solo con permiso', async () => {
     setup();
     const tree = await render(<VentasScreen />);
+    expect(texts(tree)).not.toContain('Por cobrar'); // sin permiso de ventas no pide saldos
+    expect(texts(tree)).not.toContain('Corte de caja');
     await press(tree, 'Registrar gasto');
     expect(mockPush).toHaveBeenCalledWith('/gasto');
     setup([]);
@@ -215,7 +216,11 @@ describe('Ventas', () => {
     await act(async () => label(tree, 'martes 8 de diciembre: $600.00, 2 pedidos').props.onPress());
     expect(texts(tree)).toContain('$600.00 · 2 pedidos');
     await press(tree, 'Ver los 5 pedidos');
-    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/pedidos', params: expect.objectContaining({ state: 'unpaid' }) });
+    expect(texts(tree)).toContain('Clienta 1'); // la lista completa se abre aquí mismo
+    await press(tree, 'Clienta 1');
+    expect(mockPush).toHaveBeenCalledWith('/pedido/1');
+    await press(tree, 'Ver menos');
+    expect(texts(tree)).not.toContain('Clienta 1');
 
     await act(async () => label(tree, 'Semana anterior').props.onPress());
     await act(async () => {});

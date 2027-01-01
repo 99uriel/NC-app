@@ -43,7 +43,6 @@ jest.mock('../src/components/OrderCard', () => {
 import AgendaScreen from '../app/(tabs)/agenda';
 import InicioScreen from '../app/(tabs)/index';
 import PedidosScreen from '../app/(tabs)/pedidos';
-import ListosScreen from '../app/listos';
 import PedidoScreen from '../app/pedido/[id]';
 /* eslint-enable import/first */
 
@@ -131,7 +130,7 @@ async function press(tree: ReactTestRenderer, label: string) {
 jest.setTimeout(30000);
 
 afterEach(() => {
-  // Desmontar detiene la actualización automática de Listos.
+  // Desmontar detiene las cargas que sigan vivas.
   for (const tree of mounted.splice(0)) act(() => tree.unmount());
 });
 
@@ -141,25 +140,77 @@ beforeEach(() => {
 });
 
 describe('pantallas de la Fase 1', () => {
+  const inicioHome = async () => ({ metrics: { pending: 5, today: 2, tomorrow: 1, overdue: 3, ready: 4, late: 3 }, day: '2026-12-09', timezone: 'x' });
+  const inicioOrders = jest.fn(async () => ({
+    orders: [
+      order({ id: 21, due_local: '2026-12-09T16:00', name: 'Clienta Tarde', state: 'ready', production_stage: 'ready' }),
+      order({ id: 20, due_local: '2026-12-09T10:30', name: 'Clienta Temprano' }),
+    ],
+    more: false,
+  }));
+
+  const account = (tree: ReactTestRenderer) =>
+    tree.root.findAll((n) => n.props.accessibilityLabel === 'Tu cuenta' && typeof n.props.onPress === 'function')[0];
+
   it('Inicio muestra saludo, día y contadores', async () => {
-    setup({ home: async () => ({ metrics: { pending: 5, today: 2, tomorrow: 1, overdue: 3, ready: 4, late: 3 }, day: '2026-12-09', timezone: 'x' }) });
+    setup({ home: inicioHome, orders: inicioOrders });
     const text = texts(await render(<InicioScreen />));
     expect(text).toContain('Hola, Usuario Demo');
     expect(text).toContain('miércoles 9 de diciembre');
-    for (const part of ['Entregas de hoy', 'Entregas atrasadas', 'Pedidos pendientes', 'Listos para recoger', 'Agenda de entregas']) {
+    for (const part of ['Al día', 'Entregas de hoy', '1 lista · 1 en taller', '1/2', '3 entregas atrasadas', 'Hoy, por hora', 'Mañana: 1 entrega']) {
       expect(text).toContain(part);
+    }
+    for (const gone of ['Pedidos pendientes', 'Listos para recoger', 'Agenda de entregas', 'Sincronizar ahora', 'Nuevo pedido']) {
+      expect(text).not.toContain(gone);
     }
   });
 
-  it('Inicio sin permiso de pedidos no los ofrece', async () => {
-    setup({ home: async () => ({ metrics: { pending: 0, today: 0, tomorrow: 0, overdue: 0, ready: 0, late: 0 }, day: '2026-12-09', timezone: 'x' }) }, []);
+  it('Inicio ordena las entregas de hoy por hora, abre el pedido y el aviso lleva a las atrasadas', async () => {
+    setup({ home: inicioHome, orders: inicioOrders });
     const tree = await render(<InicioScreen />);
     const text = texts(tree);
-    // El perfil (y cerrar sesión) siempre se alcanza desde la esquina.
-    await act(async () => tree.root.findAll((n) => n.props.accessibilityLabel === 'Perfil' && n.props.onPress)[0].props.onPress());
-    expect(mockRouter.navigate).toHaveBeenCalledWith('/perfil');
+    expect(inicioOrders).toHaveBeenCalledWith({ state: 'today', page: 1 });
+    expect(text.indexOf('10:30')).toBeLessThan(text.indexOf('16:00'));
+    expect(text.indexOf('Clienta Temprano')).toBeLessThan(text.indexOf('Clienta Tarde'));
+    expect(text).toContain('En taller');
+    expect(text).toContain('Lista');
+    await press(tree, 'Clienta Temprano');
+    expect(mockRouter.push).toHaveBeenCalledWith('/pedido/20');
+    await press(tree, '3 entregas atrasadas');
+    expect(mockRouter.navigate).toHaveBeenCalledWith({ pathname: '/pedidos', params: { state: 'overdue', t: expect.any(String) } });
+  });
+
+  it('Inicio abre la cuenta desde su botón, que dice lo que falta por enviar', async () => {
+    setup({ home: inicioHome, orders: inicioOrders });
+    mockUseAuth.mockReturnValue({ ...mockUseAuth(), sync: { running: false, pending: 2, needsReview: 0, lastSync: null, error: null, version: 0 } });
+    const tree = await render(<InicioScreen />);
+    expect(texts(tree)).toContain('2 por enviar');
+    await act(async () => account(tree).props.onPress());
+    expect(mockRouter.push).toHaveBeenCalledWith('/cuenta');
+  });
+
+  it('Inicio avisa lo que la PC rechazó, los tickets por mandar y la meta de la semana', async () => {
+    const salesWeek = async () => ({ from: '2026-12-07', to: '2026-12-13', new_orders: 1, contracted_minor: 90000, received_minor: 0, expense_minor: 0, profit_minor: 0, goal_minor: 120000, days: [] });
+    setup({ home: inicioHome, orders: inicioOrders, salesWeek }, ['orders.read', 'sales.read', 'tickets.issue']);
+    mockUseAuth.mockReturnValue({ ...mockUseAuth(), sync: { running: false, pending: 2, needsReview: 1, tickets: 1, lastSync: null, error: null, version: 0 } });
+    const text = texts(await render(<InicioScreen />));
+    expect(text).toContain('1 por revisar');
+    expect(text).not.toContain('Al día');
+    expect(text).toContain('Falta mandar 1 ticket con QR');
+    expect(text).toContain('Meta de la semana | 75 %');
+  });
+
+  it('Inicio sin permiso de pedidos no los ofrece', async () => {
+    setup({ home: async () => ({ metrics: { pending: 0, today: 0, tomorrow: 0, overdue: 0, ready: 0, late: 0 }, day: '2026-12-09', timezone: 'x' }), orders: inicioOrders }, []);
+    const tree = await render(<InicioScreen />);
+    const text = texts(tree);
+    // La cuenta (y cerrar sesión) siempre se alcanza desde la esquina.
+    await act(async () => account(tree).props.onPress());
+    expect(mockRouter.push).toHaveBeenCalledWith('/cuenta');
     expect(text).toContain('no tiene pedidos para consultar');
     expect(text).not.toContain('Entregas de hoy');
+    expect(text).not.toContain('Hoy, por hora');
+    expect(inicioOrders).not.toHaveBeenCalled();
   });
 
   it('Inicio muestra el error de conexión y pide deslizar, sin botón', async () => {
@@ -170,19 +221,35 @@ describe('pantallas de la Fase 1', () => {
     expect(text).not.toContain('Reintentar');
   });
 
-  it('Pedidos lista tarjetas y pide el filtro que manda Inicio', async () => {
+  it('Pedidos lista tarjetas con su avance y marca el chip del filtro que manda Inicio', async () => {
     mockParams.mockReturnValue({ state: 'today', t: '1' });
     const orders = jest.fn(async () => ({ orders: [order(), order({ id: 13, folio: 'NC-000013', name: 'Otra Clienta', late: true, state: 'ready', production_stage: 'ready' })], more: true }));
     setup({ orders });
-    const text = texts(await render(<PedidosScreen />));
-    expect(text).toContain('NC-000012');
-    expect(text).toContain('Clienta Ficticia');
-    expect(text).toContain('Ajuste de cintura');
-    expect(text).toContain('10 dic · 12:00');
-    expect(text).toContain('· Atrasado');
-    expect(text).toContain('Siguiente');
+    const tree = await render(<PedidosScreen />);
+    const text = texts(tree);
+    for (const part of ['NC-000012', 'Clienta Ficticia', 'Ajuste de cintura', '10 dic · 12:00', 'DEMO-01', 'Recibido', 'Costura', 'Listo', 'Entregado']) {
+      expect(text).toContain(part);
+    }
+    expect(text).not.toContain('Siguiente');
     expect(orders).toHaveBeenCalledWith({ q: '', state: 'today', page: 1 });
-    expect(text).toContain('Entregas de hoy  ✕');
+    const selected = (label: string) =>
+      tree.root.findAll((n) => n.props.accessibilityState && n.findAllByType(Text).some((t) => textOf(t) === label))[0].props.accessibilityState.selected;
+    expect(selected('Hoy')).toBe(true);
+    expect(selected('Todos')).toBe(false);
+    // Tocar el chip activo vuelve a Todos.
+    await press(tree, 'Hoy');
+    expect(orders).toHaveBeenLastCalledWith({ q: '', state: undefined, page: 1 });
+  });
+
+  it('Pedidos muestra "Mañana ✕" cuando Inicio manda mañana y lo quita al tocarlo', async () => {
+    mockParams.mockReturnValue({ state: 'tomorrow', t: '1' });
+    const orders = jest.fn(async () => ({ orders: [], more: false }));
+    setup({ orders });
+    const tree = await render(<PedidosScreen />);
+    expect(orders).toHaveBeenCalledWith({ q: '', state: 'tomorrow', page: 1 });
+    await press(tree, 'Mañana ✕');
+    expect(texts(tree)).not.toContain('Mañana');
+    expect(orders).toHaveBeenLastCalledWith({ q: '', state: undefined, page: 1 });
   });
 
   it('escribir en el buscador no vuelve a dibujar las tarjetas en cada letra', async () => {
@@ -200,68 +267,79 @@ describe('pantallas de la Fase 1', () => {
     expect(texts(await render(<PedidosScreen />))).toContain('Sin coincidencias');
   });
 
-  it('Pedidos conserva la primera página al repetir el filtro de Inicio y vuelve al inicio desde otra página', async () => {
+  it('Pedidos suma la página siguiente al llegar al final y vuelve a la primera con Inicio o al deslizar', async () => {
     mockParams.mockReturnValue({ state: 'today', t: '1' });
-    const orders = jest.fn(async ({ page }: { page?: number }) => ({
-      orders: [order({ name: `Página ${page}` })],
-      more: page === 1,
+    const orders = jest.fn(async ({ page = 1 }: { page?: number }) => ({
+      orders: [order({ id: page, name: `Página ${page}` })],
+      more: page < 2,
     }));
     setup({ orders });
     const tree = await render(<PedidosScreen />);
+    const list = () => tree.root.findAll((n) => typeof n.props.onEndReached === 'function')[0];
+    const pages = () => orders.mock.calls.map(([query]) => query.page);
     expect(texts(tree)).toContain('Página 1');
 
+    // Repetir el filtro desde Inicio no vuelve a pedir la primera página.
     mockParams.mockReturnValue({ state: 'today', t: '2' });
     await act(async () => tree.update(<PedidosScreen />));
-    expect(orders).toHaveBeenCalledTimes(1);
+    expect(pages()).toEqual([1]);
 
-    await press(tree, 'Siguiente');
+    // Llegar al final dos veces seguidas pide la página 2 una sola vez y la agrega abajo.
+    await act(async () => {
+      list().props.onEndReached();
+      list().props.onEndReached();
+    });
+    expect(pages()).toEqual([1, 2]);
+    expect(texts(tree)).toContain('Página 1');
     expect(texts(tree)).toContain('Página 2');
+    await act(async () => list().props.onEndReached()); // ya no hay más
+    expect(pages()).toEqual([1, 2]);
+
+    // Otra entrada desde Inicio vuelve a la primera página.
     mockParams.mockReturnValue({ state: 'today', t: '3' });
     await act(async () => tree.update(<PedidosScreen />));
-    expect(orders.mock.calls.map(([query]) => query.page)).toEqual([1, 2, 1]);
     expect(texts(tree)).toContain('Página 1');
+    expect(texts(tree)).not.toContain('Página 2');
+
+    // Con la página 2 otra vez abajo, deslizar hacia abajo lee desde la primera.
+    await act(async () => list().props.onEndReached());
+    expect(texts(tree)).toContain('Página 2');
+    await act(async () => list().props.refreshControl.props.onRefresh());
+    expect(pages()).toEqual([1, 2, 2, 1]);
+    expect(texts(tree)).not.toContain('Página 2');
   });
 
-  it('Pedidos muestra cuatro recuadros; cobro solo con permiso de ventas', async () => {
-    setup({ orders: async () => ({ orders: [], more: false }) });
-    let text = texts(await render(<PedidosScreen />));
-    for (const box of ['Por asignar', 'Pendientes de hacer', 'Listos por recoger']) expect(text).toContain(box);
-    expect(text).not.toContain('Pendientes de cobro');
-    expect(text).not.toContain('En costura'); // ya no hay fila de filtros
-    setup({ orders: async () => ({ orders: [], more: false }) }, ['orders.read', 'sales.read']);
-    text = texts(await render(<PedidosScreen />));
-    expect(text).toContain('Pendientes de cobro');
+  it('Pedidos muestra la fila de filtros sin cobros y el chip activo vuelve a Todos', async () => {
+    const orders = jest.fn(async () => ({ orders: [], more: false }));
+    setup({ orders }, ['orders.read', 'sales.read']);
+    const tree = await render(<PedidosScreen />);
+    const text = texts(tree);
+    for (const chip of ['Todos', 'Hoy', 'Atrasados', 'En taller', 'Sin lugar', 'Listos']) expect(text).toContain(chip);
+    for (const gone of ['Pendientes de cobro', 'Por cobrar', 'Siguiente']) expect(text).not.toContain(gone);
+    await press(tree, 'Atrasados');
+    expect(orders).toHaveBeenLastCalledWith({ q: '', state: 'overdue', page: 1 });
+    await press(tree, 'Atrasados');
+    expect(orders).toHaveBeenLastCalledWith({ q: '', state: undefined, page: 1 });
   });
 
-  it('Por asignar deja solo pedidos sin hacer y sin ubicación', async () => {
+  it('Sin lugar deja solo pedidos sin hacer y sin ubicación, todos de una vez', async () => {
     const orders = jest.fn(async ({ page }: { page?: number }) =>
       page === 1
-        ? { orders: [order({ id: 20, name: 'Sin lugar', locations: null }), order({ id: 21, name: 'Con lugar' })], more: true }
-        : { orders: [order({ id: 22, name: 'Sin lugar dos', locations: null })], more: false },
+        ? { orders: [order({ id: 20, name: 'Clienta sin lugar', locations: null }), order({ id: 21, name: 'Clienta con lugar' })], more: true }
+        : { orders: [order({ id: 22, name: 'Clienta sin lugar dos', locations: null })], more: false },
     );
     setup({ orders });
     const tree = await render(<PedidosScreen />);
-    await press(tree, 'Por asignar');
+    await press(tree, 'Sin lugar');
     const text = texts(tree);
     expect(orders).toHaveBeenCalledWith({ q: '', state: 'pending', page: 2 });
-    expect(text).toContain('Sin lugar');
-    expect(text).toContain('Sin lugar dos');
-    expect(text).not.toContain('Con lugar');
-  });
-
-  it('Pendientes de cobro lista saldos y abre el pedido', async () => {
-    const balances = async () => ({
-      balance_minor: 50000,
-      clients: [{ id: 1, name: 'Clienta Saldo', balance_minor: 50000, orders: [{ id: 30, folio: 'NC-000030', balance_minor: 50000 }] }],
-    });
-    setup({ orders: async () => ({ orders: [], more: false }), balances }, ['orders.read', 'sales.read']);
-    const tree = await render(<PedidosScreen />);
-    await press(tree, 'Pendientes de cobro');
-    const text = texts(tree);
-    expect(text).toContain('Clienta Saldo');
-    expect(text).toContain('Por cobrar: $500.00');
-    await press(tree, 'Clienta Saldo');
-    expect(mockRouter.push).toHaveBeenCalledWith('/pedido/30');
+    expect(text).toContain('Clienta sin lugar');
+    expect(text).toContain('Clienta sin lugar dos');
+    expect(text).not.toContain('Clienta con lugar');
+    // Ya vino todo: llegar al final no pide más.
+    const calls = orders.mock.calls.length;
+    await act(async () => tree.root.findAll((n) => typeof n.props.onEndReached === 'function')[0].props.onEndReached());
+    expect(orders).toHaveBeenCalledTimes(calls);
   });
 
   it('Detalle muestra datos, avance, ubicación y dinero', async () => {
@@ -521,8 +599,10 @@ describe('pantallas de la Fase 1', () => {
     const tree = await render(<AgendaScreen />);
     const text = texts(tree);
     expect(agenda).toHaveBeenCalledWith('2026-12-07', '2026-12-14');
-    expect(text).toContain('diciembre 2026');
-    expect(text).toContain('Miércoles 9 de diciembre');
+    expect(text).toContain('Agenda | diciembre 2026');
+    expect(text).toContain('desliza la semana');
+    expect(text).not.toContain('Hoy'); // ya es la semana de hoy
+    expect(text).toContain('Miércoles 9');
     expect(text).toContain('1 entrega');
     expect(text).toContain('Clienta de hoy');
     expect(text).not.toContain('Clienta del viernes');
@@ -533,10 +613,21 @@ describe('pantallas de la Fase 1', () => {
     expect(agenda).toHaveBeenCalledTimes(1);
   });
 
-  it('Listos muestra folio y nombre, o el aviso de vacío', async () => {
-    setup({ ready: async () => [{ id: 12, folio: 'NC-000012', name: 'Clienta Ficticia' }] });
-    expect(texts(await render(<ListosScreen />))).toContain('NC-000012 | Clienta Ficticia');
-    setup({ ready: async () => [] });
-    expect(texts(await render(<ListosScreen />))).toContain('No hay pedidos listos para recoger.');
+  it('Agenda cambia de semana al deslizar la tira y vuelve con Hoy', async () => {
+    const agenda = jest.fn(async () => [order({ due_local: '2026-12-16T10:00', name: 'Clienta de la otra semana' })]);
+    setup({ agenda });
+    const tree = await render(<AgendaScreen />);
+    const strip = tree.root.findAll((n) => n.props.pagingEnabled && typeof n.props.onMomentumScrollEnd === 'function')[0];
+    await act(async () => strip.props.onLayout({ nativeEvent: { layout: { width: 300 } } }));
+    // Soltar en la tercera página = semana siguiente, mismo día de la semana.
+    await act(async () => strip.props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 600, y: 0 } } }));
+    await act(async () => {});
+    expect(agenda).toHaveBeenLastCalledWith('2026-12-14', '2026-12-21');
+    expect(texts(tree)).toContain('Miércoles 16');
+    expect(texts(tree)).toContain('Clienta de la otra semana');
+    await press(tree, 'Hoy');
+    expect(agenda).toHaveBeenLastCalledWith('2026-12-07', '2026-12-14');
+    expect(texts(tree)).toContain('Miércoles 9');
+    expect(texts(tree)).not.toContain('Hoy');
   });
 });

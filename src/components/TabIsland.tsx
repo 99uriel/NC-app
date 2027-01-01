@@ -1,12 +1,12 @@
-import type { Tabs } from 'expo-router';
 import { useRouter } from 'expo-router';
+import type { MaterialTopTabNavigationEventMap } from 'expo-router/js-top-tabs';
+import type { NavigationHelpers, ParamListBase, TabNavigationState } from 'expo-router/react-navigation';
 import type { LucideIcon } from 'lucide-react-native';
 import CalendarDays from 'lucide-react-native/icons/calendar-days';
 import ClipboardList from 'lucide-react-native/icons/clipboard-list';
 import House from 'lucide-react-native/icons/house';
 import Plus from 'lucide-react-native/icons/plus';
 import Wallet from 'lucide-react-native/icons/wallet';
-import type { ComponentProps } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,20 +15,23 @@ import { canRegisterSale } from '../orders/draft';
 import { colors } from '../theme/colors';
 import { Text } from './Text';
 
-// Perfil no va aquí: se abre desde la esquina de Inicio.
+// Tu cuenta no va aquí: se abre desde la esquina de Inicio.
 // Pestaña → ícono y permiso. Una pestaña sin permiso se oculta; el servidor igual lo valida.
-export const TABS: Record<string, [string, LucideIcon, string | null]> = {
+const TABS: Record<string, [string, LucideIcon, string | null]> = {
   index: ['Inicio', House, null],
   pedidos: ['Pedidos', ClipboardList, 'orders.read'],
   agenda: ['Agenda', CalendarDays, 'agenda.read'],
   ventas: ['Ventas', Wallet, 'sales.read'],
 };
 
-type BarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
+export interface IslandProps {
+  state: TabNavigationState<ParamListBase>;
+  navigation: NavigationHelpers<ParamListBase, MaterialTopTabNavigationEventMap>;
+}
 
 // Isla flotante: cada pestaña con su nombre y, al centro, el círculo dorado para un pedido nuevo.
 // Las dos mitades miden lo mismo para que el círculo quede en medio aunque se oculte una pestaña.
-export function TabIsland({ state, navigation }: Pick<BarProps, 'state' | 'navigation'>) {
+export function TabIsland({ state, navigation }: IslandProps) {
   const router = useRouter();
   const { can } = useAuth();
   const insets = useSafeAreaInsets();

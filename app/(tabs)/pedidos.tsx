@@ -1,33 +1,25 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import type { LucideIcon } from 'lucide-react-native';
-import HandCoins from 'lucide-react-native/icons/hand-coins';
-import MapPinOff from 'lucide-react-native/icons/map-pin-off';
-import PackageCheck from 'lucide-react-native/icons/package-check';
-import Scissors from 'lucide-react-native/icons/scissors';
+import { useLocalSearchParams } from 'expo-router';
 import Search from 'lucide-react-native/icons/search';
-import { memo, useMemo, useState } from 'react';
-import { FlatList, LayoutAnimation, Pressable, RefreshControl, TextInput, View } from 'react-native';
+import { memo, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
 
-import { useAuth } from '../../src/auth/AuthProvider';
+import type { OrderList, OrderSummary } from '../../src/api/types';
+import { errorText, useAuth } from '../../src/auth/AuthProvider';
 import { OrderCard } from '../../src/components/OrderCard';
 import { Text } from '../../src/components/Text';
-import { Card, Chip, Empty, ErrorBox, lift, Loading, Screen, ScreenHeader } from '../../src/components/ui';
-import { money } from '../../src/format';
+import { Empty, ErrorBox, lift, Loading, Screen, ScreenHeader } from '../../src/components/ui';
 import { useDebounced, useLoad } from '../../src/hooks/useLoad';
-import { BOARD, DELIVERY_FILTERS, unassignedOrders, unpaidRows, validFilter } from '../../src/orders/filters';
-import { listOrders, unpaidFromCache } from '../../src/sync/cache';
+import { EXTRA_FILTERS, FILTER_CHIPS, unassignedOrders, validFilter } from '../../src/orders/filters';
+import { listOrders } from '../../src/sync/cache';
 import { colors } from '../../src/theme/colors';
 
-const ICONS: Record<string, LucideIcon> = { unassigned: MapPinOff, pending: Scissors, unpaid: HandCoins, ready: PackageCheck };
-
 export default function PedidosScreen() {
-  const { can } = useAuth();
   const params = useLocalSearchParams<{ state?: string; t?: string }>();
   const [filter, setFilter] = useState(validFilter(params.state));
   const [text, setText] = useState('');
   const query = useDebounced(text.trim(), 350);
 
-  // Inicio manda el filtro (hoy, mañana, atrasadas, pendientes) con una marca distinta cada vez.
+  // Hoy manda el filtro (hoy, mañana, atrasados, en taller) con una marca distinta cada vez.
   const mark = `${params.state}|${params.t}`;
   const [seenMark, setSeenMark] = useState(mark);
   if (mark !== seenMark) {
@@ -35,8 +27,9 @@ export default function PedidosScreen() {
     setFilter(validFilter(params.state));
   }
 
-  const board = BOARD.filter(([key]) => key !== 'unpaid' || can('sales.read'));
-  const delivery = DELIVERY_FILTERS.find(([key]) => key === filter);
+  const extra = EXTRA_FILTERS.find(([key]) => key === filter);
+  // Tocar el chip activo vuelve a Todos.
+  const pick = (key: string) => setFilter(filter === key ? 'all' : key);
 
   return (
     <Screen>
@@ -56,133 +49,128 @@ export default function PedidosScreen() {
         />
       </View>
 
-      {/* Cuatro recuadros: tocar uno filtra; tocarlo otra vez muestra todos. */}
-      <View className="mt-4 flex-row flex-wrap justify-between px-5">
-        {board.map(([key, label]) => {
-          const Icon = ICONS[key];
-          const active = filter === key;
-          // "Por asignar" lleva borde de hilván: sus prendas todavía no tienen lugar.
-          const look = active ? 'bg-cafe' : key === 'unassigned' ? 'border-[1.5px] border-dashed border-dorado bg-papel' : 'bg-papel';
-          return (
-            <Pressable
-              key={key}
-              onPress={() => {
-                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                setFilter(active ? 'all' : key);
-              }}
-              accessibilityState={{ selected: active }}
-              className={`mb-2.5 w-[48.5%] rounded-[26px] px-4 py-4 active:opacity-80 ${look}`}
-              style={active ? { boxShadow: '0px 16px 28px -16px rgba(57, 43, 36, 0.8)' } : lift}>
-              <Icon color={active ? colors.dorado : colors.cafe} size={22} strokeWidth={1.75} />
-              <Text className={`mt-3 text-[15px] font-semibold leading-5 ${active ? 'text-marfil' : 'text-cafe'}`}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {delivery ? (
-        <View className="flex-row px-5">
-          <Chip label={`${delivery[1]}  ✕`} active onPress={() => setFilter('all')} />
-        </View>
-      ) : null}
+      {/* Una fila de filtros que se desliza de lado; el que llega de Hoy sin chip propio va primero. */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        className="mt-3.5 grow-0"
+        contentContainerClassName="px-5">
+        {extra ? <FilterChip label={`${extra[1]} ✕`} active onPress={() => setFilter('all')} /> : null}
+        {FILTER_CHIPS.map(([key, label]) => (
+          <FilterChip key={key} label={label} active={filter === key} tone={key} onPress={() => pick(key)} />
+        ))}
+      </ScrollView>
 
-      {filter === 'unpaid' ? (
-        <UnpaidList query={query} />
-      ) : (
-        <OrdersList key={JSON.stringify([filter, query])} filter={filter} query={query} mark={mark} />
-      )}
+      <OrdersList key={JSON.stringify([filter, query])} filter={filter} query={query} mark={mark} />
     </Screen>
   );
 }
 
+// "Atrasados" va en vino; "Sin lugar" lleva borde de hilván: sus prendas todavía no tienen lugar.
+function FilterChip({ label, active, tone, onPress }: { label: string; active: boolean; tone?: string; onPress: () => void }) {
+  const look = active ? 'border-cafe bg-cafe' : tone === 'unassigned' ? 'border-dashed border-dorado bg-papel' : 'border-transparent bg-papel';
+  const ink = active ? 'text-marfil' : tone === 'overdue' ? 'text-vino' : 'text-cafe';
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      className={`mr-2 h-10 justify-center rounded-full border-[1.5px] px-3.5 active:opacity-80 ${look}`}>
+      <Text className={`text-sm font-semibold ${ink}`}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const renderOrder = ({ item }: { item: OrderSummary }) => <OrderCard order={item} />;
+const Gap = () => <View className="h-3" />;
+
+// Páginas que se suman al llegar al final. `round` cambia cada vez que se vuelve a la primera
+// (deslizar hacia abajo o una entrada desde Hoy); lo que llegue de una vuelta anterior se descarta.
+interface Pages {
+  mark: string;
+  round: number;
+  page: number;
+  orders: OrderSummary[];
+  more: boolean;
+  busy: boolean;
+  error: string | null;
+}
+const FIRST = { page: 1, orders: [], more: false, busy: false, error: null };
+
 // memo: al escribir en el buscador la lista no se vuelve a dibujar en cada letra.
 const OrdersList = memo(function OrdersList({ filter, query, mark }: { filter: string; query: string; mark: string }) {
   const { read, offline, syncNow } = useAuth();
-  // Una entrada desde Inicio reinicia la página sin descartar una primera página ya cargada.
-  const [pagination, setPagination] = useState({ mark, page: 1 });
-  const page = pagination.mark === mark ? pagination.page : 1;
-  if (pagination.mark !== mark) setPagination({ mark, page: 1 });
-  const setPage = (next: number) => setPagination({ mark, page: next });
-  const { data, error, loading, refreshing, reload, retry } = useLoad(() => {
+  const load = (page: number): Promise<OrderList> => {
     const q = { q: query, state: filter === 'all' ? undefined : filter, page };
     const fromCache = (db: Parameters<typeof listOrders>[0], ctx: Parameters<typeof listOrders>[2]) => listOrders(db, q, ctx);
     if (filter === 'unassigned') return read((c) => unassignedOrders(c, query), fromCache);
     return read((c) => c.orders(q), fromCache);
-  }, page, { offline, reconnect: syncNow });
+  };
+  // La primera página la lleva useLoad (foco, reconexión, deslizar); las siguientes se suman aquí.
+  const { data, error, loading, refreshing, reload, retry } = useLoad(() => load(1), 'orders', { offline, reconnect: syncNow });
+
+  // Una entrada desde Hoy vuelve a la primera página sin descartarla ni pedirla otra vez.
+  const [pages, setPages] = useState<Pages>({ mark, round: 0, ...FIRST });
+  if (pages.mark !== mark) setPages({ mark, round: pages.round + 1, ...FIRST });
+  const more = pages.page > 1 ? pages.more : !!data?.more;
+
+  // Si un pedido cambió de página entre una lectura y otra, no se repite.
+  const orders = useMemo(() => {
+    if (!data || !pages.orders.length) return data?.orders ?? [];
+    const seen = new Set<number>();
+    return [...data.orders, ...pages.orders].filter((o) => !seen.has(o.id) && seen.add(o.id));
+  }, [data, pages.orders]);
+
+  // Cada página se pide una sola vez por vuelta, aunque el final se alcance varias veces seguidas.
+  const asked = useRef('');
+  const loadMore = async () => {
+    const { round, page } = pages;
+    const ask = `${round}:${page + 1}`;
+    if (!more || pages.error || asked.current === ask) return;
+    asked.current = ask;
+    const same = (p: Pages) => p.round === round;
+    setPages((p) => (same(p) ? { ...p, busy: true } : p));
+    try {
+      const found = await load(page + 1);
+      setPages((p) => (same(p) ? { ...p, page: page + 1, orders: [...p.orders, ...found.orders], more: found.more, busy: false } : p));
+    } catch (e) {
+      setPages((p) => (same(p) ? { ...p, busy: false, error: errorText(e) } : p));
+    }
+  };
+  // Deslizar hacia abajo vuelve a leer desde la primera página.
+  const refresh = () => {
+    setPages((p) => ({ mark, round: p.round + 1, ...FIRST }));
+    reload();
+  };
 
   if (error && !data) return <ErrorBox message={error} onRefresh={retry} />;
   if (loading || !data) return <Loading />;
+  // key: al llegar desde Hoy la lista empieza arriba.
   return (
     <FlatList
-      className="mt-1"
-      data={data.orders}
+      key={mark}
+      className="mt-4"
+      data={orders}
       keyExtractor={(order) => String(order.id)}
-      renderItem={({ item }) => <OrderCard order={item} />}
-      ItemSeparatorComponent={() => <View className="h-3" />}
+      renderItem={renderOrder}
+      ItemSeparatorComponent={Gap}
       contentContainerClassName="px-5 pb-10"
       keyboardShouldPersistTaps="handled"
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+      onEndReached={() => void loadMore()}
+      onEndReachedThreshold={0.5}
       ListHeaderComponent={error ? <ErrorBox message={error} /> : null}
       ListEmptyComponent={<Empty text="Sin coincidencias" />}
       ListFooterComponent={
-        page > 1 || data.more ? (
-          <View className="mt-4 flex-row justify-between">
-            {page > 1 ? (
-              <Pressable onPress={() => setPage(page - 1)} className="rounded-lg border border-cafe px-4 py-2">
-                <Text className="text-sm font-semibold text-cafe">Anterior</Text>
-              </Pressable>
-            ) : (
-              <View />
-            )}
-            {data.more ? (
-              <Pressable onPress={() => setPage(page + 1)} className="rounded-lg border border-cafe px-4 py-2">
-                <Text className="text-sm font-semibold text-cafe">Siguiente</Text>
-              </Pressable>
-            ) : null}
+        pages.busy ? (
+          <View className="py-4">
+            <ActivityIndicator color={colors.dorado} />
           </View>
+        ) : pages.error ? (
+          <ErrorBox message={pages.error} />
         ) : null
       }
-    />
-  );
-});
-
-// Pendientes de cobro: la PC da los saldos por pedido; sin conexión, la copia local.
-const UnpaidList = memo(function UnpaidList({ query }: { query: string }) {
-  const { read, offline, syncNow } = useAuth();
-  const router = useRouter();
-  const { data, error, loading, refreshing, reload, retry } = useLoad(
-    () => read((c) => c.balances(), (db) => unpaidFromCache(db)),
-    'unpaid',
-    { offline, reconnect: syncNow },
-  );
-  const { rows, total } = useMemo(() => {
-    const rows = data ? unpaidRows(data, query) : [];
-    return { rows, total: rows.reduce((sum, row) => sum + row.balance_minor, 0) };
-  }, [data, query]);
-
-  if (error && !data) return <ErrorBox message={error} onRefresh={retry} />;
-  if (loading || !data) return <Loading />;
-  return (
-    <FlatList
-      className="mt-1"
-      data={rows}
-      keyExtractor={(row) => String(row.id)}
-      renderItem={({ item }) => (
-        <Card onPress={() => router.push(`/pedido/${item.id}`)}>
-          <Text className="text-xs text-cafe/60">{item.folio}</Text>
-          <View className="mt-1 flex-row items-baseline justify-between">
-            <Text className="flex-1 text-base font-semibold text-cafe">{item.name}</Text>
-            <Text className="font-serif text-2xl text-vino">{money(item.balance_minor)}</Text>
-          </View>
-        </Card>
-      )}
-      ItemSeparatorComponent={() => <View className="h-3" />}
-      contentContainerClassName="px-5 pb-10"
-      keyboardShouldPersistTaps="handled"
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}
-      ListHeaderComponent={
-        error ? <ErrorBox message={error} /> : rows.length > 0 ? <Text className="mb-2 text-sm text-cafe/70">Por cobrar: {money(total)}</Text> : null
-      }
-      ListEmptyComponent={<Empty text="Sin saldos por cobrar" />}
     />
   );
 });
