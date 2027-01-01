@@ -8,6 +8,7 @@ import { AccessibilityInfo, Alert, Animated, Easing, Pressable, RefreshControl, 
 import type { NcClient } from '../../src/api/client';
 import type { LocationKind, OrderDetail } from '../../src/api/types';
 import { useAuth } from '../../src/auth/AuthProvider';
+import { AddSpot } from '../../src/components/AddSpot';
 import { Text } from '../../src/components/Text';
 import { Card, ErrorBox, Loading, Rise, Screen, ScreenHeader, Seam, StatusBadge } from '../../src/components/ui';
 import { localDue, money, receivedDay, STATE_LABELS } from '../../src/format';
@@ -316,8 +317,9 @@ export default function PedidoScreen() {
               ) : loadingLocations ? (
                 <Text className="mt-2 text-sm text-cafe/70">Cargando ubicaciones…</Text>
               ) : spots.length === 0 ? (
-                <Text className="mt-2 text-sm text-cafe/70">No hay ubicaciones activas. Se dan de alta en la PC.</Text>
+                <Text className="mt-2 text-sm text-cafe/70">{can('settings.manage') ? 'Todavía no hay estantes. Agrega el primero aquí abajo.' : 'Todavía no hay estantes. Pide a Administración que los agregue.'}</Text>
               ) : null}
+              {can('settings.manage') ? <AddSpot disabled={locked} onDone={retryLocations} /> : null}
               {notice('place')}
             </Card>
           </View>

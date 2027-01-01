@@ -6,6 +6,8 @@ import { orderFromCache } from '../sync/cache';
 import type { CacheContext } from '../sync/cache';
 import type { OutboxItem } from '../sync/outbox';
 import { pendingFor } from '../sync/payments';
+import { localDue, money } from '../format';
+import { cleanPhone } from './draft';
 
 export type TicketNote = Pick<
   Ticket,
@@ -18,6 +20,26 @@ export type TicketNote = Pick<
   // La copia local de un pedido no guarda el precio de cada servicio.
   items: { description: string; quantity: number; unit_minor: number | null }[];
 };
+
+// Enlace oficial de WhatsApp: abre el chat de ese número, aunque no esté en los contactos, con el
+// mensaje escrito y sin mandarlo. No admite imágenes. Null si no hay un celular de 10 dígitos.
+export function chatLink(ticket: TicketNote): string | null {
+  let phone: string;
+  try {
+    phone = cleanPhone(ticket.phone ?? '');
+  } catch {
+    return null;
+  }
+  const message = [
+    `Hola, ${ticket.name}. Te escribimos de Nancy Couture con los datos de tu pedido.`,
+    ticket.folio ? `Folio: ${ticket.folio}` : '',
+    `Entrega: ${localDue(ticket.due_local)}`,
+    `Total: ${money(ticket.total_minor)}`,
+    `Pagado: ${money(ticket.paid_minor)}`,
+    `Saldo pendiente: ${money(ticket.balance_minor)}`,
+  ].filter(Boolean).join('\n');
+  return `https://wa.me/52${phone}?text=${encodeURIComponent(message)}`;
+}
 
 // Pedido capturado en el celular que la PC todavía no recibe.
 export function noteFromOutbox(item: Pick<OutboxItem, 'payload' | 'created_at'>): TicketNote {

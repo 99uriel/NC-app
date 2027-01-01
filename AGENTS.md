@@ -50,8 +50,8 @@ Al inicio de cada entrada en `Consejo.md` (cuando exista) y como
 
 Contexto completo para retomar: `docs/contexto/README.md`.
 
-1. **Dar de alta en la PC los lugares del taller** (Perfil → Ubicaciones y servicios), con uso
-   «Pendientes» o «Listos»: sin ellos la app no tiene dónde ubicar prendas. Uriel va a reacomodar los
+1. **Dar de alta los lugares del taller**, en la app (detalle de un pedido → Agregar estante) o en la PC
+   (Perfil → Ubicaciones y servicios), con uso «Pendientes» o «Listos»: sin ellos la app no tiene dónde ubicar prendas. Uriel va a reacomodar los
    racks por letra y número (ejemplo: «Recibido A1»); no dar por hecho el estante por días.
 2. **Armar otra APK** e instalarla encima: la del 29 dic 2026 todavía no guarda un archivo por PC
    (`src/db/servers.ts`). Hasta entonces, no conectar a una copia de prueba un celular con datos reales.

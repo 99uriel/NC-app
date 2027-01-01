@@ -173,6 +173,12 @@ export interface OrderQuery {
 
 export type LocationKind = 'pending' | 'ready' | 'other';
 
+export interface NewLocation {
+  code: string;
+  label: string;
+  kind: LocationKind;
+}
+
 export interface ConfigData {
   locations: { id: number; code: string; label: string; kind: LocationKind; active: number | boolean }[];
   // unit_minor: precio de la PC; null o ausente si el servicio no tiene tarifa.

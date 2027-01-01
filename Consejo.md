@@ -171,3 +171,20 @@ inesperado» ahora dice su causa. Guía de prueba corregida: copia limpia de Git
 se queda con la dirección anterior.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Integrar a `main` y armar la APK.
+
+### 2026-12-30 · [CLAUDE] Claude → Consejo · Chat directo de WhatsApp y alta de estantes
+**Mensaje:** Rama `estructura/whatsapp-directo`, desde `origin/main`. El ticket abre el chat de la clienta
+con los datos escritos (enlace oficial wa.me, +52); la imagen con QR sigue yendo por el menú de
+compartir, porque ese enlace no admite imágenes. En el pedido, quien tenga `settings.manage` agrega
+estantes («Recibido A1», «Listo A1») con la ruta `locations` que la PC ya tenía. Sin dependencias ni
+cambios de esquema. Falta probarlo en el Motorola.
+**Estado:** En revisión
+**Necesita decisión de Uriel:** Sí. Integrar a `main` y armar la APK nueva.
+
+### 2027-01-01 · [CLAUDE] Claude → Consejo · Integradas a main las dos mejoras anteriores
+**Mensaje:** Por orden de Uriel ya están en `main` el archivo por PC (`claude/peaceful-tesla-12od83`) y el
+chat de WhatsApp con alta de estantes (`estructura/whatsapp-directo`). Solo chocaron las notas.
+`estructura/deslizar-secciones` ya está en GitHub, pero sigue sin integrar: choca con `main` en 6 archivos
+y agrega dos dependencias.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Armar la APK nueva y probarla en el Motorola.

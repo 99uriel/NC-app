@@ -1,10 +1,11 @@
 import * as Sharing from 'expo-sharing';
 import { useRef, useState } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Image, Linking, Pressable, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { captureRef } from 'react-native-view-shot';
 
 import { localDue, money, receivedDay } from '../format';
+import { chatLink } from '../orders/ticket';
 import type { TicketNote } from '../orders/ticket';
 import { colors } from '../theme/colors';
 import { Text } from './Text';
@@ -41,6 +42,22 @@ export function TicketSheet({ ticket, timezone, stillValid, onShared }: SheetPro
   const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
 
+  const chat = chatLink(ticket);
+
+  async function openChat(link: string) {
+    if (sharing) return;
+    setSharing(true);
+    setShareError(null);
+    try {
+      if (stillValid && !(await stillValid())) return;
+      await Linking.openURL(link);
+    } catch {
+      setShareError('No se pudo abrir WhatsApp. Revisa que esté instalado.');
+    } finally {
+      setSharing(false);
+    }
+  }
+
   async function share() {
     if (sharing) return;
     setSharing(true);
@@ -63,14 +80,26 @@ export function TicketSheet({ ticket, timezone, stillValid, onShared }: SheetPro
 
   return (
     <>
+      {chat ? (
+        <Pressable
+          onPress={() => void openChat(chat)}
+          disabled={sharing}
+          accessibilityRole="button"
+          className={`mb-2.5 items-center rounded-full py-3.5 ${sharing ? 'bg-cafe/40' : 'bg-cafe'}`}>
+          <Text className="text-base font-semibold text-marfil">Abrir su chat de WhatsApp</Text>
+        </Pressable>
+      ) : null}
       <Pressable
         onPress={() => void share()}
         disabled={sharing}
-        className={`items-center rounded-full py-3.5 ${sharing ? 'bg-cafe/40' : 'bg-cafe'}`}>
-        <Text className="text-base font-semibold text-marfil">Mandar por WhatsApp</Text>
+        accessibilityRole="button"
+        className={`items-center rounded-full border-[1.5px] border-cafe py-3 active:opacity-70 ${sharing ? 'opacity-40' : ''}`}>
+        <Text className="text-base font-semibold text-cafe">Mandar imagen del ticket</Text>
       </Pressable>
       <Text className="mt-1 text-center text-xs text-cafe/70">
-        Elige WhatsApp y el chat de la clienta{ticket.phone ? ` (${ticket.phone})` : ''}.
+        {chat
+          ? `El chat (${ticket.phone}) se abre con los datos ya escritos: toca enviar. Después regresa y manda la imagen; su chat saldrá entre los recientes.`
+          : 'Este pedido no tiene un celular de 10 dígitos a la vista: elige WhatsApp y busca el chat.'}
       </Text>
       {shareError ? <Text className="mt-2 text-sm text-red-800">{shareError}</Text> : null}
 

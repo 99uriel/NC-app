@@ -1,6 +1,6 @@
 // Pantalla del ticket con QR: datos de la PC, imagen y menú de compartir del teléfono.
 import React from 'react';
-import { Alert, Text } from 'react-native';
+import { Alert, Linking, Text } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 
@@ -120,18 +120,42 @@ describe('Ticket con QR', () => {
     expect(mockQr).toHaveBeenCalledWith(expect.objectContaining({ value: 'token-ficticio-de-prueba' }));
   });
 
-  it('Mandar por WhatsApp toma la imagen del ticket y abre el menú de compartir', async () => {
+  it('Mandar imagen del ticket toma la imagen del ticket y abre el menú de compartir', async () => {
     setup(async () => TICKET);
     mockCapture.mockResolvedValue('file:///ticket.png');
     mockShare.mockResolvedValue(undefined);
     const tree = await render();
-    let button: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Mandar por WhatsApp') ?? null;
+    let button: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Mandar imagen del ticket') ?? null;
     while (button && typeof button.props.onPress !== 'function') button = button.parent;
     await act(async () => {
       await button?.props.onPress();
     });
     expect(mockCapture).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ format: 'png' }));
     expect(mockShare).toHaveBeenCalledWith('file:///ticket.png', expect.objectContaining({ mimeType: 'image/png' }));
+  });
+
+  it('abre el chat de la clienta con los datos escritos, y avisa si no se pudo', async () => {
+    setup(async () => TICKET);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const tree = await render();
+    let button: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Abrir su chat de WhatsApp') ?? null;
+    while (button && typeof button.props.onPress !== 'function') button = button.parent;
+    await act(async () => button?.props.onPress());
+    const link = new URL(open.mock.calls[0][0]);
+    expect(link.origin + link.pathname).toBe('https://wa.me/528100000009');
+    expect(link.searchParams.get('text')).toContain('Folio: NC-000055\nEntrega: 09/01/2030 · 12:00\nTotal: $600.00\nPagado: $300.00\nSaldo pendiente: $300.00');
+    expect(mockShare).not.toHaveBeenCalled();
+    open.mockRejectedValue(new Error('sin WhatsApp'));
+    await act(async () => button?.props.onPress());
+    expect(texts(tree)).toContain('No se pudo abrir WhatsApp.');
+    open.mockRestore();
+  });
+
+  it('sin celular a la vista solo ofrece mandar la imagen', async () => {
+    setup(async () => ({ ...TICKET, phone: '' }));
+    const text = texts(await render());
+    expect(text).not.toContain('Abrir su chat de WhatsApp');
+    expect(text).toContain('Mandar imagen del ticket');
   });
 
   it('sin conexión y sin copia del pedido lo dice', async () => {
@@ -169,7 +193,7 @@ describe('Ticket con QR', () => {
     await act(async () => tree.update(<TicketScreen />));
     for (let i = 0; i < 5; i += 1) await act(async () => {});
     expect(texts(tree)).toContain('El pedido fue cancelado.');
-    expect(texts(tree)).not.toContain('Mandar por WhatsApp');
+    expect(texts(tree)).not.toContain('Mandar imagen del ticket');
   });
 });
 
@@ -198,7 +222,7 @@ describe('Comprobante de un pedido que sigue en el celular', () => {
   it('si la PC lo rechaza mientras se ve, no lo manda y lo dice', async () => {
     const tree = await render(<ProvisionalScreen />);
     await markFailed(db, (await listOutbox(db, 1))[0].id, 'rejected', 'El total no es válido.', new Date().toISOString());
-    let button: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Mandar por WhatsApp') ?? null;
+    let button: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Mandar imagen del ticket') ?? null;
     while (button && typeof button.props.onPress !== 'function') button = button.parent;
     await act(async () => button?.props.onPress());
     for (let i = 0; i < 5; i += 1) await act(async () => {});
@@ -211,7 +235,7 @@ describe('Comprobante de un pedido que sigue en el celular', () => {
     const text = texts(await render(<ProvisionalScreen />));
     expect(text).toContain('NC-000055');
     expect(text).toContain('Ver ticket con QR');
-    expect(text).not.toContain('Mandar por WhatsApp');
+    expect(text).not.toContain('Mandar imagen del ticket');
   });
 
   it('al mandar el ticket con QR pregunta si salió, y solo entonces quita el aviso', async () => {
@@ -221,7 +245,7 @@ describe('Comprobante de un pedido que sigue en el celular', () => {
     mockShare.mockResolvedValue(undefined);
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const tree = await render();
-    let button: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Mandar por WhatsApp') ?? null;
+    let button: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Mandar imagen del ticket') ?? null;
     while (button && typeof button.props.onPress !== 'function') button = button.parent;
     await act(async () => button?.props.onPress());
     for (let i = 0; i < 5; i += 1) await act(async () => {});
@@ -235,6 +259,6 @@ describe('Comprobante de un pedido que sigue en el celular', () => {
     await markFailed(db, (await listOutbox(db, 1))[0].id, 'rejected', 'El total no es válido.', new Date().toISOString());
     const text = texts(await render(<ProvisionalScreen />));
     expect(text).toContain('El total no es válido.');
-    expect(text).not.toContain('Mandar por WhatsApp');
+    expect(text).not.toContain('Mandar imagen del ticket');
   });
 });
