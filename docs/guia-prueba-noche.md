@@ -169,6 +169,13 @@ Antes, en la copia de prueba de la PC: Perfil → Ubicaciones y servicios → ag
 4. Con saldo, la app debe decir cuánto falta cobrar y no dejar entregar sin motivo.
 5. Liquida el saldo → **Entregar pedido** → confirma. Debe decir "Salida registrada".
 
+### Entregar sin conexión
+
+1. Con otro folio de prueba ya "Listo" y con saldo: modo avión → **Registrar cobro** → **Liquidar saldo** → guardar.
+2. Regresa al folio → **Entregar pedido** → confirma. Debe decir "Entrega por confirmar con la PC".
+3. En **Pendientes por enviar** debe aparecer "Entrega de NC-…" con "Por enviar".
+4. Quita el modo avión → espera hasta un minuto: el folio debe decir "Salida registrada", saldo **$0** y **un solo** cobro.
+
 ### Deslizar entre secciones
 
 1. Desliza de lado: Inicio → Pedidos → Agenda → Ventas y de regreso. La barra de abajo debe seguirte.

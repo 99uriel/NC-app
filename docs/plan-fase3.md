@@ -64,9 +64,15 @@ Todo está en el detalle del pedido (`app/pedido/[id].tsx`); qué botón ve cada
 - **Marcar listo:** con la revisión hecha, tocar un lugar del rack deja listo el pedido.
 - **Entregar pedido:** listo, sin saldo y con ubicación. Pide confirmar. Si falta algo, dice qué, y
   quien tenga `deliveries.override` puede entregar con motivo.
-- **Solo en línea.** La PC no les pone `request_key` y piden la versión del pedido. Si se corta la
-  conexión, la app vuelve a leer el pedido; repetir una entrega ya guardada no la duplica
-  (comprobado en `tests/contract.test.ts`).
+- **Solo en línea, menos la entrega.** La PC no les pone `request_key` y piden la versión del pedido. Si
+  se corta la conexión, la app vuelve a leer el pedido.
+- **Entregar sin conexión** (1 ene 2027, `src/sync/deliveries.ts`): la entrega se guarda en `local_meta` y se
+  manda al volver, después de los cobros. El cobro sube la versión del pedido, así que la entrega que espera
+  detrás toma la nueva: se puede liquidar y entregar sin conexión. Repetir una entrega ya guardada no la
+  duplica (comprobado en `tests/contract.test.ts`). Si la PC la rechaza, queda en «por revisar».
+  Quien no ve importes no entrega sin conexión, porque el celular no le puede avisar del saldo.
+  Límites: la PC anota como hora de salida la hora en que le llega; hasta entonces el pedido sigue como
+  «Listo» en las listas y en otros celulares.
 
 ## 3.4 Corte de caja — HECHO (rama `estructura/fase3-corte`)
 
@@ -114,4 +120,3 @@ contrato en modo demo.
 
 - Si los cobros y gastos sin conexión deben tener su propia tabla en el celular. Hoy van en
   `local_meta`, que basta para uno por pedido; una tabla aparte sería un cambio de esquema.
-- Si la entrega se permite sin conexión (hoy no, ver 3.3).
