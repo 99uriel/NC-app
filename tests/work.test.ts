@@ -1,7 +1,7 @@
 // Reglas de los botones del pedido: las mismas que comprueba la PC.
 import { ApiError } from '../src/api/errors';
 import type { OrderDetail, OrderState, ServiceUnit } from '../src/api/types';
-import { canMarkReady, canReview, deliveryBlockers, deliveryMode, spotRows, unitAction, workErrorText } from '../src/orders/work';
+import { afterPayment, canMarkReady, canReview, deliveryBlockers, deliveryMode, spotRows, unitAction, workErrorText } from '../src/orders/work';
 
 const unit = (completed: boolean): ServiceUnit => ({
   id: completed ? 1 : 2, garment_id: 1, assigned_to: null, started_at: null, completed_at: completed ? '2030-01-07T10:00' : null,
@@ -58,6 +58,16 @@ describe('entrega', () => {
     expect(deliveryBlockers(order('work', { balance_minor: 30000, garments }))).toEqual([
       'marcar listo el pedido', 'cobrar $300.00', 'asignar la ubicación de las prendas',
     ]);
+  });
+
+  it('un cobro en camino ya cuenta para entregar, salvo rechazado o de otra versión', () => {
+    const owing = order('ready', { balance_minor: 30000 });
+    const payment = (version: number, error?: string) => ({
+      userId: 1, orderId: 7, folio: 'NC-000007', error,
+      payload: { kind: 'settlement' as const, method: 'cash' as const, amount_minor: 30000, reference: '', version, request_key: 'nc-cobro-camino-01' },
+    });
+    expect(deliveryBlockers(afterPayment(owing, payment(1)))).toEqual([]);
+    for (const other of [null, payment(1, 'No aceptado'), payment(2)]) expect(afterPayment(owing, other)).toBe(owing);
   });
 
   it('con algo pendiente solo entrega quien autoriza excepciones', () => {

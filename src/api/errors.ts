@@ -22,6 +22,9 @@ export class ApiError extends Error {
   }
 }
 
+// Errores 4xx (salvo 429) son una respuesta de la PC: reintentar igual no cambia nada.
+export const refused = (error: ApiError) => error.status !== null && error.status >= 400 && error.status < 500 && error.status !== 429;
+
 export function kindFromStatus(status: number): ApiErrorKind {
   switch (status) {
     case 400:

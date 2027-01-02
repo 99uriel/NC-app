@@ -2,11 +2,12 @@
 // la conexión después de que la PC lo guardó, el reintento lleva la misma request_key y la PC
 // devuelve el mismo cobro en vez de crear otro. Vive en local_meta (tabla ya aprobada).
 import type { NcClient } from '../api/client';
-import { ApiError } from '../api/errors';
+import { ApiError, refused } from '../api/errors';
 import type { OrderDetail, PaymentPayload } from '../api/types';
 import { deleteMeta, readMeta } from '../db/meta';
 import type { Db } from '../db/types';
 import { saveDetail } from './cache';
+import { followPayment } from './deliveries';
 
 const PREFIX = 'pending_payment:';
 
@@ -50,9 +51,6 @@ export type SendResult =
   | { status: 'pending'; error: ApiError } // sin conexión o PC ocupada: se reintenta igual
   | { status: 'failed'; error: ApiError }; // la PC no lo aceptó: hay que revisarlo
 
-// Errores 4xx (salvo 429) son una respuesta de la PC: reintentar igual no cambia nada.
-export const refused = (error: ApiError) => error.status !== null && error.status >= 400 && error.status < 500 && error.status !== 429;
-
 export async function sendPayment(
   db: Db,
   api: Pick<NcClient, 'addPayment'>,
@@ -63,6 +61,8 @@ export async function sendPayment(
   try {
     const order = await api.addPayment(pending.orderId, pending.payload);
     await saveDetail(db, order, nowIso);
+    // Antes de quitarlo: si la app se cierra a la mitad, el reenvío lo deja igual.
+    await followPayment(db, pending.orderId, pending.payload.version);
     await clearPending(db, pending.orderId, pending);
     return { status: 'sent', order };
   } catch (error) {

@@ -6,6 +6,7 @@ import type { ReactTestInstance, ReactTestRenderer } from 'react-test-renderer';
 import type { NcClient } from '../src/api/client';
 import { ApiError } from '../src/api/errors';
 import type { OrderDetail, OrderSummary } from '../src/api/types';
+import { pendingDeliveryFor, savePendingDelivery } from '../src/sync/deliveries';
 import { clearPending, savePending } from '../src/sync/payments';
 import { createTestDb } from './helpers/testDb';
 
@@ -574,6 +575,93 @@ describe('pantallas de la Fase 1', () => {
       const off = tree.root.findAll((n) => n.props.accessibilityLabel?.startsWith?.('Marcar terminado') && typeof n.props.onPress === 'function');
       expect(off.length).toBeGreaterThan(0);
       expect(off.every((n) => n.props.disabled)).toBe(true);
+    });
+
+    describe('entregar sin conexión', () => {
+      const ready = (over: Partial<OrderDetail> = {}) => detail({ state: 'ready', units: finished, balance_minor: 0, ...over });
+      const noNetwork = jest.fn(async () => { throw new ApiError('network', null, 'sin red'); });
+      let alert: jest.SpyInstance;
+      beforeEach(() => { alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
+      const confirm = () => act(async () => alert.mock.calls.at(-1)[2][1].onPress());
+      const open = async (order: OrderDetail, offline: boolean, deliver: jest.Mock = jest.fn(noNetwork)) => {
+        const db = await createTestDb();
+        setup({ order: async () => order, config, deliver }, WORKER);
+        const state = { ...mockUseAuth(), db, offline };
+        mockUseAuth.mockReturnValue(state);
+        return { db, deliver, state, show: () => render(<PedidoScreen />) };
+      };
+
+      it('la guarda en el celular, lo dice y ya no deja entregar ni mover otra vez', async () => {
+        const { db, deliver, state, show } = await open(ready(), true);
+        const tree = await show();
+        expect(texts(tree)).toContain('la entrega se guarda en el celular');
+        await press(tree, 'Entregar pedido');
+        expect(alert.mock.calls[0][1]).toContain('se confirma con la PC al volver la conexión');
+        expect(await pendingDeliveryFor(db, 1, 12)).toBeNull(); // todavía no confirma
+        await confirm();
+        expect(deliver).not.toHaveBeenCalled();
+        expect(await pendingDeliveryFor(db, 1, 12)).toEqual(
+          { userId: 1, orderId: 12, folio: 'NC-000012', name: 'Clienta Ficticia', version: 1, reason: '' });
+        expect(state.syncNow).toHaveBeenCalledWith(false);
+        expect(texts(tree)).toContain('Entrega por confirmar con la PC');
+        expect(texts(tree)).not.toContain('Entregar pedido');
+        const racks = tree.root.findAll((n) => n.props.accessibilityLabel === 'Rack Recibido: Lunes' && typeof n.props.onPress === 'function');
+        expect(racks.length).toBeGreaterThan(0);
+        expect(racks.every((n) => n.props.disabled)).toBe(true);
+      });
+
+      it('si la conexión se corta al entregar, queda guardada en vez de perderse', async () => {
+        const { db, deliver, show } = await open(ready(), false);
+        await press(await show(), 'Entregar pedido');
+        await confirm();
+        expect(deliver).toHaveBeenCalledTimes(1);
+        expect(await pendingDeliveryFor(db, 1, 12)).toMatchObject({ version: 1 });
+      });
+
+      it('cobrar el saldo y entregar: la entrega espera detrás del cobro', async () => {
+        const { db, deliver, show } = await open(ready({ balance_minor: 22500 }), false);
+        expect(texts(await show())).toContain('Para entregar falta cobrar $225.00.');
+        await savePending(db, {
+          userId: 1, orderId: 12, folio: 'NC-000012',
+          payload: { kind: 'settlement', method: 'cash', amount_minor: 22500, reference: '', version: 1, request_key: 'nc-prueba-saldo-0001' },
+        });
+        await press(await show(), 'Entregar pedido');
+        await confirm();
+        expect(deliver).not.toHaveBeenCalled();
+        expect(await pendingDeliveryFor(db, 1, 12)).toMatchObject({ version: 1 });
+      });
+
+      it('quien no ve el saldo no entrega sin conexión', async () => {
+        const hidden = ready();
+        delete hidden.balance_minor;
+        const { show } = await open(hidden, true);
+        const tree = await show();
+        expect(texts(tree)).toContain('para cambiar el pedido hay que esperar');
+        let node: ReactTestInstance | null = tree.root.findAllByType(Text).find((t) => textOf(t) === 'Entregar pedido') ?? null;
+        while (node && typeof node.props.onPress !== 'function') node = node.parent;
+        expect(node?.props.disabled).toBe(true);
+      });
+
+      it('si la PC la rechazó dice por qué; se descarta o se vuelve a entregar', async () => {
+        const deliver = jest.fn(async () => ready({ state: 'delivered', version: 3 }));
+        const { db, show } = await open(ready({ version: 2 }), false, deliver);
+        const rejected = { userId: 1, orderId: 12, folio: 'NC-000012', name: 'Clienta Ficticia', version: 1, reason: '', error: 'El pedido cambió.' };
+        await savePendingDelivery(db, rejected);
+        let tree = await show();
+        expect(texts(tree)).toContain('La PC no aceptó la entrega');
+        expect(texts(tree)).toContain('El pedido cambió.');
+        await press(tree, 'Descartar aviso');
+        await confirm();
+        expect(await pendingDeliveryFor(db, 1, 12)).toBeNull();
+
+        await savePendingDelivery(db, rejected);
+        tree = await show();
+        await press(tree, 'Entregar pedido');
+        await confirm();
+        expect(deliver).toHaveBeenCalledWith(12, 2, ''); // con la versión actual
+        expect(await pendingDeliveryFor(db, 1, 12)).toBeNull();
+        expect(texts(tree)).not.toContain('La PC no aceptó la entrega');
+      });
     });
 
     it('quien solo consulta no ve botones para cambiar el pedido', async () => {

@@ -9,6 +9,10 @@ import type { NcClient } from '../src/api/client';
 import { ApiError } from '../src/api/errors';
 import { dayInZone, pesos } from '../src/format';
 import { buildPayload, emptyDraft } from '../src/orders/draft';
+import { savePendingDelivery } from '../src/sync/deliveries';
+import { queueReport, syncAll } from '../src/sync/engine';
+import { savePending } from '../src/sync/payments';
+import { createTestDb } from './helpers/testDb';
 
 const URL_BASE = process.env.NC_CONTRACT_URL;
 // Cada corrida usa sus propios nombres, celulares y claves: así se puede repetir sin reiniciar
@@ -315,11 +319,17 @@ maybe('contrato con el servidor real', () => {
       expect(order.garments.every((g) => g.location_id === spot.id)).toBe(true);
 
       expect(await refused(client.deliver(id, order.version))).toBe(422); // con saldo pide motivo
-      order = await client.addPayment(id, {
+      // Liquidado y entregado sin conexión: la entrega sigue la versión que deja el cobro.
+      const db = await createTestDb();
+      const userId = (await client.me()).user.id;
+      await savePendingDelivery(db, { userId, orderId: id, folio: order.folio, name: order.name, version: order.version, reason: '' });
+      await savePending(db, { userId, orderId: id, folio: order.folio, payload: {
         kind: 'settlement', method: 'cash', amount_minor: order.balance_minor as number, reference: '', version: order.version, request_key: key('cobro-0030'),
-      });
-      order = await client.deliver(id, order.version);
-      expect(order.state).toBe('delivered');
+      } });
+      expect(await syncAll({ db, api: client, userId, pull: false })).toMatchObject({ payments: 1, deliveries: 1, stoppedBy: null });
+      expect(await queueReport(db, userId)).toEqual({ pending: 0, review: 0 });
+      order = await client.order(id);
+      expect(order).toMatchObject({ state: 'delivered', balance_minor: 0 });
       const again = await client.deliver(id, order.version - 1); // la respuesta se perdió y se repite
       expect(again.version).toBe(order.version);
       expect(again.movements?.filter((m) => m.event === 'deliver')).toHaveLength(1);

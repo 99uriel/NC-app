@@ -10,6 +10,7 @@ import type { ConfigData, NewOrderPayload, PaymentPayload } from '../src/api/typ
 import type { Db } from '../src/db/types';
 import { emptyDraft, buildPayload } from '../src/orders/draft';
 import { saveClients } from '../src/sync/cache';
+import { savePendingDelivery } from '../src/sync/deliveries';
 import { savePendingExpense } from '../src/sync/expenses';
 import { enqueueOrder, listOutbox, markFailed, markSent } from '../src/sync/outbox';
 import { savePending } from '../src/sync/payments';
@@ -639,6 +640,20 @@ describe('Pendientes por enviar', () => {
     expect(mockRouter.push).toHaveBeenCalledWith('/cobro/77');
     await press(tree, 'Revisar gasto');
     expect(mockRouter.push).toHaveBeenCalledWith('/gasto');
+  });
+
+  it('lista las entregas que van en camino y las que la PC rechazó', async () => {
+    const delivery = { userId: 1, folio: 'NC-000077', name: 'Clienta Uno', version: 2, reason: '' };
+    await savePendingDelivery(db, { ...delivery, orderId: 77 });
+    await savePendingDelivery(db, { ...delivery, orderId: 78, folio: 'NC-000078', name: 'Clienta Dos', error: 'El pedido cambió.' });
+    setup();
+    const tree = await render(<PendientesScreen />);
+    const text = texts(tree);
+    for (const part of ['Entrega de NC-000077 · Clienta Uno', 'Por enviar', 'Entrega de NC-000078 · Clienta Dos', 'Rechazado por la PC', 'El pedido cambió.']) {
+      expect(text).toContain(part);
+    }
+    await press(tree, 'Revisar entrega');
+    expect(mockRouter.push).toHaveBeenCalledWith('/pedido/78');
   });
 
   it('sin nada capturado lo dice', async () => {

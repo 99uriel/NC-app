@@ -6,15 +6,18 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Alert, Animated, Easing, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
 
 import type { NcClient } from '../../src/api/client';
+import { ApiError } from '../../src/api/errors';
 import type { LocationKind, OrderDetail } from '../../src/api/types';
-import { useAuth } from '../../src/auth/AuthProvider';
+import { useAuth, useSync } from '../../src/auth/AuthProvider';
 import { AddSpot } from '../../src/components/AddSpot';
 import { Text } from '../../src/components/Text';
 import { Card, ErrorBox, Loading, Rise, Screen, ScreenHeader, Seam, StatusBadge } from '../../src/components/ui';
 import { localDue, money, receivedDay, STATE_LABELS } from '../../src/format';
 import { useLoad } from '../../src/hooks/useLoad';
-import { canMarkReady, canReview, deliveryBlockers, deliveryMode, isUnplaced, spotRows, unitAction, workErrorText } from '../../src/orders/work';
+import { afterPayment, canMarkReady, canReview, deliveryBlockers, deliveryMode, isUnplaced, spotRows, unitAction, workErrorText } from '../../src/orders/work';
 import { orderFromCache, readConfig, saveDetail } from '../../src/sync/cache';
+import { clearPendingDelivery, pendingDeliveryFor, savePendingDelivery } from '../../src/sync/deliveries';
+import { isOffline } from '../../src/sync/fallback';
 import { pendingFor } from '../../src/sync/payments';
 import { colors } from '../../src/theme/colors';
 
@@ -126,12 +129,22 @@ export default function PedidoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = Number(id);
   const router = useRouter();
-  const { read, request, db, user, timezone, can, offline, syncNow } = useAuth();
+  const { read, request, db, user, timezone, can, offline, syncNow, refreshQueue } = useAuth();
+  const sync = useSync();
   const loadLocations = can('locations.move');
   const { data, error, loading, refreshing, reload, retry } = useLoad(
     () => read((c) => c.order(orderId), (d, ctx) => orderFromCache(d, orderId, ctx)),
     orderId,
-    { offline, reconnect: syncNow },
+    { refresh: sync.version, offline, reconnect: syncNow },
+  );
+  // Lo de este pedido que la PC todavía no confirma.
+  const { data: queued, reload: reloadQueued } = useLoad(
+    async () => ({
+      payment: db && user ? await pendingFor(db, user.id, orderId) : null,
+      delivery: db && user ? await pendingDeliveryFor(db, user.id, orderId) : null,
+    }),
+    orderId,
+    { refresh: sync.version },
   );
   const { data: config, loading: loadingLocations, error: locationsError, retry: retryLocations } = useLoad(
     async () => (loadLocations ? read((c) => c.config(), (d) => readConfig(d)) : null),
@@ -181,27 +194,51 @@ export default function PedidoScreen() {
   const spots = (config?.locations ?? []).filter((spot) => spot.active);
   const unplaced = isUnplaced(order);
   const canReady = canMarkReady(order, can);
-  const delivery = deliveryMode(order, can);
-  const missing = deliveryBlockers(order).join(', ');
+  const settled = afterPayment(order, queued?.payment ?? null);
+  const delivery = deliveryMode(settled, can);
+  const missing = deliveryBlockers(settled).join(', ');
+  const handed = queued?.delivery ?? null;
+  const leaving = handed !== null && !handed.error;
+  // Sin conexión no hay quien revise el saldo: solo entrega quien lo ve en el celular.
+  const blind = offline && order.balance_minor === undefined;
+  const holdable = delivery !== null && delivery !== 'blocked' && !blind;
   // Estos cambios van solo en línea: la PC pide la versión actual del pedido.
-  const locked = busy || offline;
+  const locked = busy || offline || leaving;
 
-  async function change(at: Part, call: (c: NcClient, current: OrderDetail) => Promise<OrderDetail>) {
+  // `hold`: cómo guardar el cambio en el celular si la PC no contesta. Solo la entrega lo tiene.
+  async function change(at: Part, call: (c: NcClient, current: OrderDetail) => Promise<OrderDetail>, hold?: () => Promise<void>) {
     if (!order || saving.current) return;
     saving.current = true;
     setBusy(true);
     setProblem(null);
     try {
+      const sentAway = db && user ? await pendingDeliveryFor(db, user.id, order.id) : null;
+      if (sentAway && !sentAway.error) {
+        setProblem({ at, text: 'La entrega de este pedido está por confirmar con la PC.' });
+        return;
+      }
       // Un cobro sin confirmar lleva la versión actual: si el pedido cambia antes, la PC lo rechazaría.
       const waiting = db && user ? await pendingFor(db, user.id, order.id) : null;
-      if (waiting && !waiting.error) {
+      const paying = waiting !== null && !waiting.error;
+      if (paying && !hold) {
         setProblem({ at, text: 'Hay un cobro de este pedido por confirmar con la PC. Sincroniza antes de cambiarlo.' });
         return;
       }
-      const saved = await request((c) => call(c, order));
+      // Con un cobro en camino, la entrega espera su turno en la cola.
+      const saved = hold && (offline || paying)
+        ? null
+        : await request((c) => call(c, order)).catch((e: unknown) => {
+          if (hold && isOffline(e)) return null;
+          throw e;
+        });
+      if (!saved) {
+        await hold?.();
+        return;
+      }
       setUpdated(saved);
       // La PC ya lo guardó: si falla la copia del celular, se corrige en la siguiente sincronización.
       if (db) await saveDetail(db, saved, new Date().toISOString()).catch(() => undefined);
+      if (sentAway && saved.state === 'delivered') await forgetDelivery().catch(() => undefined);
     } catch (e) {
       setProblem({ at, text: workErrorText(e) });
     } finally {
@@ -209,8 +246,29 @@ export default function PedidoScreen() {
       setBusy(false);
       // También tras un error: así se ve cómo quedó de verdad en la PC.
       reload();
+      reloadQueued();
     }
   }
+
+  async function holdDelivery(why: string) {
+    if (!db || !user || !order) throw new ApiError('network', null, 'Sin conexión.');
+    await savePendingDelivery(db, { userId: user.id, orderId: order.id, folio: order.folio, name: order.name, version: order.version, reason: why });
+    await refreshQueue();
+    void syncNow(false);
+  }
+
+  async function forgetDelivery() {
+    if (!db || !user) return;
+    await clearPendingDelivery(db, user.id, orderId);
+    await refreshQueue();
+    reloadQueued();
+  }
+
+  const discardDelivery = () =>
+    Alert.alert('Descartar aviso de entrega', 'Se borra del celular. En la PC el pedido se queda como está.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Descartar', style: 'destructive', onPress: () => void forgetDelivery() },
+    ]);
 
   // La PC mueve todas las prendas sin entregar. Con la revisión hecha, el rack lo deja listo.
   function place(spot: { id: number; kind: LocationKind }) {
@@ -228,9 +286,10 @@ export default function PedidoScreen() {
   const confirmDelivery = (why: string) => {
     const count = order.garments.length;
     const what = `${order.folio} de ${order.name}: ${count === 1 ? '1 prenda' : `${count} prendas`}.`;
-    Alert.alert('Entregar pedido', `${what}${why ? ` Falta ${missing}. Motivo: ${why}.` : ''} No se puede deshacer.`, [
+    const later = offline ? ' Se guarda en el celular y se confirma con la PC al volver la conexión.' : '';
+    Alert.alert('Entregar pedido', `${what}${why ? ` Falta ${missing}. Motivo: ${why}.` : ''}${later} No se puede deshacer.`, [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Entregar', onPress: () => void change('delivery', (c, o) => c.deliver(o.id, o.version, why)) },
+      { text: 'Entregar', onPress: () => void change('delivery', (c, o) => c.deliver(o.id, o.version, why), () => holdDelivery(why)) },
     ]);
   };
 
@@ -262,8 +321,25 @@ export default function PedidoScreen() {
             </View>
           </View>
         </Rise>
-        {offline && !closed ? (
-          <Text className="mt-3 text-sm text-vino">Sin conexión con la PC: para cambiar el pedido hay que esperar a que vuelva.</Text>
+        {handed ? (
+          <View accessibilityLiveRegion="polite" className="mt-3 rounded-xl border border-amber-700/50 bg-amber-50 p-4">
+            <Text className="text-sm font-semibold text-amber-900">{leaving ? 'Entrega por confirmar con la PC' : 'La PC no aceptó la entrega'}</Text>
+            <Text className="mt-1 text-xs text-amber-900">
+              {leaving ? 'Quedó guardada en el celular y se confirma sola al volver la conexión.' : handed.error}
+            </Text>
+            {leaving ? null : (
+              <Pressable onPress={discardDelivery} disabled={busy} accessibilityRole="button" className="mt-2 min-h-[44px] justify-center self-start rounded-lg border border-red-800 px-3">
+                <Text className="text-sm font-semibold text-red-800">Descartar aviso</Text>
+              </Pressable>
+            )}
+          </View>
+        ) : null}
+        {offline && !closed && !leaving ? (
+          <Text className="mt-3 text-sm text-vino">
+            {holdable
+              ? 'Sin conexión con la PC: la entrega se guarda en el celular; los demás cambios esperan a que vuelva.'
+              : 'Sin conexión con la PC: para cambiar el pedido hay que esperar a que vuelva.'}
+          </Text>
         ) : null}
 
         {canPlace ? (
@@ -427,14 +503,14 @@ export default function PedidoScreen() {
           </View>
         ) : null}
 
-        {delivery ? (
+        {delivery && !leaving ? (
           <View className="mt-3">
             {delivery === 'normal' ? (
               <Pressable
                 onPress={() => confirmDelivery('')}
-                disabled={locked}
+                disabled={busy || blind}
                 accessibilityRole="button"
-                className={`h-14 items-center justify-center rounded-full bg-dorado active:opacity-80 ${locked ? 'opacity-40' : ''}`}>
+                className={`h-14 items-center justify-center rounded-full bg-dorado active:opacity-80 ${busy || blind ? 'opacity-40' : ''}`}>
                 <Text className="text-base font-semibold text-cafe">Entregar pedido</Text>
               </Pressable>
             ) : order.state === 'ready' ? (
@@ -460,9 +536,9 @@ export default function PedidoScreen() {
                     />
                     <Pressable
                       onPress={() => confirmDelivery(reason.trim())}
-                      disabled={locked || !reason.trim()}
+                      disabled={busy || blind || !reason.trim()}
                       accessibilityRole="button"
-                      className={`mt-2 h-12 items-center justify-center rounded-full border-[1.5px] border-cafe active:opacity-70 ${locked || !reason.trim() ? 'opacity-40' : ''}`}>
+                      className={`mt-2 h-12 items-center justify-center rounded-full border-[1.5px] border-cafe active:opacity-70 ${busy || blind || !reason.trim() ? 'opacity-40' : ''}`}>
                       <Text className="text-sm font-semibold text-cafe">Autorizar entrega</Text>
                     </Pressable>
                   </View>

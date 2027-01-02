@@ -1,11 +1,10 @@
 // Gastos por confirmar: igual que los cobros, se guardan antes de enviarse y se reintentan con el
 // mismo cuerpo; la PC reconoce la request_key y no duplica. Viven en local_meta.
 import type { NcClient } from '../api/client';
-import { ApiError } from '../api/errors';
+import { ApiError, refused } from '../api/errors';
 import type { ExpensePayload } from '../api/types';
 import { deleteMeta, writeMeta } from '../db/meta';
 import type { Db } from '../db/types';
-import { refused } from './payments';
 
 const PREFIX = 'pending_expense:';
 

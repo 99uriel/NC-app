@@ -4,6 +4,7 @@
 import { ApiError, messageForUser } from '../api/errors';
 import type { OrderDetail, ServiceUnit } from '../api/types';
 import { money } from '../format';
+import type { PendingPayment } from '../sync/payments';
 
 type Can = (permission: string) => boolean;
 
@@ -53,6 +54,13 @@ export function canReview(order: OrderDetail, can: Can): boolean {
 
 export function canMarkReady(order: OrderDetail, can: Can): boolean {
   return order.state === 'review' && can('orders.change') && can('locations.move');
+}
+
+// El cobro que va en camino a la PC ya cuenta para entregar. Con otra versión no: o el saldo ya lo trae,
+// o la PC lo va a rechazar.
+export function afterPayment(order: OrderDetail, payment: PendingPayment | null): OrderDetail {
+  if (!payment || payment.error || payment.payload.version !== order.version || order.balance_minor === undefined) return order;
+  return { ...order, balance_minor: order.balance_minor - payment.payload.amount_minor };
 }
 
 // Lo que falta para una entrega normal. Sin permiso de ver importes no se sabe el saldo: decide la PC.

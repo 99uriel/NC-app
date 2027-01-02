@@ -9,6 +9,7 @@ import type { NcUser, NewOrderPayload } from '../src/api/types';
 import type { Db } from '../src/db/types';
 import { readServerUrl, saveLastUser, saveServerUrl } from '../src/db/meta';
 import { sameServer, serverDbName } from '../src/db/servers';
+import { savePendingDelivery } from '../src/sync/deliveries';
 import { savePendingExpense } from '../src/sync/expenses';
 import { enqueueOrder, listOutbox, pendingItems } from '../src/sync/outbox';
 import { savePending } from '../src/sync/payments';
@@ -39,6 +40,7 @@ const mockMakePc = (name: string) => {
     createOrder: jest.fn(order),
     addPayment: jest.fn(order),
     addExpense: jest.fn(async () => ({ id: 3 })),
+    deliver: jest.fn(order),
     reportQueue: jest.fn(),
   };
 };
@@ -78,8 +80,9 @@ afterEach(() => { for (const tree of mounted.splice(0)) act(() => tree.unmount()
 
 const waiting = async (db: Db) => {
   await capture(db, 'nc-pedido-real-0001');
-  await savePending(db, { userId: 1, orderId: 7, folio: 'NC-000007', payload: { request_key: 'nc-cobro-real-0001' } } as never);
+  await savePending(db, { userId: 1, orderId: 7, folio: 'NC-000007', payload: { request_key: 'nc-cobro-real-0001', version: 1 } } as never);
   await savePendingExpense(db, { userId: 1, payload: { request_key: 'nc-gasto-real-0001' } } as never);
+  await savePendingDelivery(db, { userId: 1, orderId: 8, folio: 'NC-000008', name: 'Clienta Ficticia', version: 2, reason: '' });
 };
 
 it('lo capturado para la PC real no se sube a la copia y sale al volver a la real', async () => {
@@ -95,8 +98,8 @@ it('lo capturado para la PC real no se sube a la copia y sale al volver a la rea
   await act(async () => state.syncNow());
   expect(state.user?.name).toBe('Copia');
   expect(state.db).not.toBe(main);
-  for (const send of ['createOrder', 'addPayment', 'addExpense'] as const) expect(mockPcs[COPY][send]).not.toHaveBeenCalled();
-  expect(await unsentCount(main)).toBe(3);
+  for (const send of ['createOrder', 'addPayment', 'addExpense', 'deliver'] as const) expect(mockPcs[COPY][send]).not.toHaveBeenCalled();
+  expect(await unsentCount(main)).toBe(4);
 
   // Al revés: lo inventado en la copia tampoco llega a la real.
   mockPcs[COPY].me.mockRejectedValue(new ApiError('network', null, 'sin red'));
@@ -108,6 +111,7 @@ it('lo capturado para la PC real no se sube a la copia y sale al volver a la rea
   expect(mockPcs[REAL].createOrder.mock.calls).toEqual([[{ request_key: 'nc-pedido-real-0001' }]]);
   expect(mockPcs[REAL].addPayment).toHaveBeenCalledTimes(1);
   expect(mockPcs[REAL].addExpense).toHaveBeenCalledTimes(1);
+  expect(mockPcs[REAL].deliver.mock.calls).toEqual([[8, 2, '']]);
   expect(await pendingItems(main, 1)).toHaveLength(0);
 });
 
@@ -148,7 +152,7 @@ it('avisa antes de cambiar de PC solo si falta algo por subir', async () => {
   for (const [button, answer] of [[0, false], [1, true]] as const) {
     const asked = confirmServerChange(db, REAL, COPY);
     await act(async () => {});
-    expect(alert.mock.lastCall![1]).toContain('Faltan 3 capturas por subir a https://192.168.1.50:8443');
+    expect(alert.mock.lastCall![1]).toContain('Faltan 4 capturas por subir a https://192.168.1.50:8443');
     alert.mock.lastCall![2]![button].onPress!();
     await expect(asked).resolves.toBe(answer);
   }
