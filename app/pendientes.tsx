@@ -11,6 +11,7 @@ import { useLoad } from '../src/hooks/useLoad';
 import { makeRequestKey } from '../src/orders/draft';
 import { discardItem, isDuplicateClient, listOutbox, resendAsNewClient, retryItem } from '../src/sync/outbox';
 import type { OutboxItem } from '../src/sync/outbox';
+import { listPendingDeliveries } from '../src/sync/deliveries';
 import { listPendingExpenses } from '../src/sync/expenses';
 import { listPending } from '../src/sync/payments';
 import { clearTicketDue, listTicketsDue } from '../src/sync/tickets';
@@ -33,6 +34,8 @@ export default function PendientesScreen() {
       tickets: db && user && can('tickets.issue') ? await listTicketsDue(db, user.id) : [],
       payments: db && user ? (await listPending(db, user.id)).filter((p) => p.error) : [],
       expenses: db && user ? (await listPendingExpenses(db, user.id)).filter((e) => e.error) : [],
+      // También las que van en camino: en las listas el pedido sigue como listo hasta que la PC confirme.
+      deliveries: db && user ? await listPendingDeliveries(db, user.id) : [],
     }),
     'outbox',
     { refresh: sync.version },
@@ -102,7 +105,7 @@ export default function PendientesScreen() {
         <FlatList
           data={data.items.filter((item) => item.order_id === null || !due.has(item.order_id))}
           ListHeaderComponent={
-            data.tickets.length + data.payments.length + data.expenses.length > 0 ? (
+            data.tickets.length + data.payments.length + data.expenses.length + data.deliveries.length > 0 ? (
               <View className="mb-3 gap-3">
                 {data.tickets.map((ticket) => (
                   <Card key={`ticket-${ticket.orderId}`}>
@@ -116,6 +119,16 @@ export default function PendientesScreen() {
                         <Text className="text-sm font-semibold text-cafe">Ya lo mandé</Text>
                       </Pressable>
                     </View>
+                  </Card>
+                ))}
+                {data.deliveries.map((d) => (
+                  <Card key={`entrega-${d.orderId}`}>
+                    <Text className="text-base font-semibold text-cafe">Entrega de {d.folio} · {d.name}</Text>
+                    <Text className={`mt-0.5 text-sm ${d.error ? 'text-red-800' : 'text-cafe/80'}`}>{d.error ? STATUS.rejected : STATUS.pending}</Text>
+                    {d.error ? <Text className="mt-0.5 text-xs text-cafe/70">{d.error}</Text> : null}
+                    <Pressable onPress={() => router.push(`/pedido/${d.orderId}`)} className="mt-2 self-start rounded-lg border border-cafe px-3 py-1.5">
+                      <Text className="text-sm font-semibold text-cafe">{d.error ? 'Revisar entrega' : 'Ver pedido'}</Text>
+                    </Pressable>
                   </Card>
                 ))}
                 {data.payments.map((p) => (

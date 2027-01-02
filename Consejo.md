@@ -200,3 +200,17 @@ Pedidos) y la esquina de Inicio dice «N por revisar» en vez de «Al día» si 
 Integrado a `main` por orden de Uriel, que aprobó quitar `app/listos.tsx` y `app/(tabs)/perfil.tsx`.
 **Estado:** Abierto
 **Necesita decisión de Uriel:** Sí. Armar la APK nueva (Uriel regresa el 12 ene 2027) y probar el gesto en el Motorola.
+
+### 2027-01-01 · [CLAUDE] Claude → Consejo · Entregar sin conexión
+**Mensaje:** Rama `estructura/entregar-sin-conexion`. Uriel decidió permitirlo. La entrega se guarda en
+`local_meta` (`src/sync/deliveries.ts`) y sale después de los cobros, con la versión que deja el cobro; así se
+liquida y entrega sin conexión. También se guarda si la conexión se corta al entregar. Lo que la PC rechaza se ve
+en el pedido y en Pendientes. Sin dependencias ni cambios de esquema. Comprobado contra una copia limpia de
+Office 8-Bit en modo demo.
+**Ojo:** la PC anota la hora en que le llega la entrega, no la hora en que salió la prenda. Cambiarlo es trabajo en
+office-8-bit. Además, la versión de Office 8-Bit que está en ROCKET (52daded) no manda la meta de la semana
+(`goal_minor`): por eso falla esa revisión de `tests/contract.test.ts` contra esa versión.
+Integrado a `main` por orden de Uriel.
+**Estado:** Abierto
+**Necesita decisión de Uriel:** Sí. Probarlo en el Motorola con la APK nueva (regresa el 12 ene 2027) y actualizar
+Office 8-Bit en ROCKET.

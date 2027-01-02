@@ -2,7 +2,7 @@
 // La PC es la fuente de verdad: un envío rechazado o en conflicto no borra nada del servidor,
 // se marca para revisarlo.
 import type { NcClient, QueueReport } from '../api/client';
-import { ApiError } from '../api/errors';
+import { ApiError, refused } from '../api/errors';
 import type { NewOrderPayload, OrderSummary } from '../api/types';
 import { CACHE_USER_KEY, FULL_SYNC_KEY, SYNC_SINCE_KEY } from '../db/local';
 import { readMeta, saveLastSync, writeMeta } from '../db/meta';
@@ -10,24 +10,26 @@ import type { Db } from '../db/types';
 import { clearCache, saveConfig, saveDetail, saveSummaries } from './cache';
 import { countByStatus, markAttempt, markFailed, markSent, MAX_ATTEMPTS, pendingItems } from './outbox';
 import { listPendingExpenses, sendExpense } from './expenses';
-import { listPending, refused, sendPayment } from './payments';
+import { listPendingDeliveries, sendDelivery } from './deliveries';
+import { listPending, sendPayment } from './payments';
 
-export type SyncApi = Pick<NcClient, 'me' | 'config' | 'orders' | 'order' | 'createOrder' | 'addPayment' | 'addExpense'> &
+export type SyncApi = Pick<NcClient, 'me' | 'config' | 'orders' | 'order' | 'createOrder' | 'addPayment' | 'addExpense' | 'deliver'> &
   Partial<Pick<NcClient, 'reportQueue'>>;
 
-// Pedidos, cobros y gastos que esperan subir a la PC, y los que la PC rechazó y esperan revisión.
+// Pedidos, cobros, gastos y entregas que esperan subir a la PC, y los que la PC rechazó y esperan revisión.
 export async function queueReport(db: Db, userId: number): Promise<QueueReport> {
   const counts = await countByStatus(db, userId);
-  const money = [...(await listPending(db, userId)), ...(await listPendingExpenses(db, userId))];
-  const failed = money.filter((item) => item.error).length;
-  return { pending: counts.pending + money.length - failed, review: counts.needsReview + failed };
+  const held = [...(await listPending(db, userId)), ...(await listPendingExpenses(db, userId)), ...(await listPendingDeliveries(db, userId))];
+  const failed = held.filter((item) => item.error).length;
+  return { pending: counts.pending + held.length - failed, review: counts.needsReview + failed };
 }
 
 // Todo lo que falta por subir en este archivo, de cualquier usuario: se avisa antes de cambiar de PC.
 export async function unsentCount(db: Db): Promise<number> {
   const row = await db.first<{ total: number }>(
     `SELECT (SELECT COUNT(*) FROM outbox WHERE status <> 'sent')
-          + (SELECT COUNT(*) FROM local_meta WHERE key LIKE 'pending_payment:%' OR key LIKE 'pending_expense:%') AS total`,
+          + (SELECT COUNT(*) FROM local_meta WHERE key LIKE 'pending_payment:%' OR key LIKE 'pending_expense:%'
+              OR key LIKE 'pending_delivery:%') AS total`,
   );
   return row?.total ?? 0;
 }
@@ -53,6 +55,7 @@ export interface SyncResult {
   // Cobros por confirmar que la PC confirmó en esta vuelta.
   payments: number;
   expenses: number;
+  deliveries: number;
   pulled: boolean;
   // Por qué se detuvo antes de terminar, si pasó: sin conexión, PC ocupada u otro error.
   stoppedBy: 'offline' | 'busy' | 'error' | null;
@@ -163,7 +166,7 @@ async function finishPull(db: Db, at: string, next: string | undefined, fullAt: 
 export async function syncAll(options: SyncOptions): Promise<SyncResult> {
   const { db, api, userId, now = () => new Date(), pull = true, sessionVerified = false,
     concurrency = 4, freshMs = 10 * 60 * 1000 } = options;
-  const result: SyncResult = { sent: 0, rejected: 0, conflicts: 0, payments: 0, expenses: 0, pulled: false, stoppedBy: null };
+  const result: SyncResult = { sent: 0, rejected: 0, conflicts: 0, payments: 0, expenses: 0, deliveries: 0, pulled: false, stoppedBy: null };
   const stamp = () => now().toISOString();
 
   // La PC anota el conteo en cada llamada: así la oficina sabe qué falta por llegar.
@@ -232,6 +235,18 @@ export async function syncAll(options: SyncOptions): Promise<SyncResult> {
     if (item.error) continue;
     const sent = await sendExpense(db, api, item);
     if (sent.status === 'sent') result.expenses += 1;
+    if (sent.status === 'pending') {
+      result.stoppedBy = stopReason(sent.error);
+      result.error = sent.error.message;
+      return result;
+    }
+  }
+
+  // 1d) Entregas por confirmar, al final: la PC pide que el cobro del pedido haya llegado antes.
+  for (const item of await listPendingDeliveries(db, userId)) {
+    if (item.error) continue;
+    const sent = await sendDelivery(db, api, item, stamp());
+    if (sent.status === 'sent') result.deliveries += 1;
     if (sent.status === 'pending') {
       result.stoppedBy = stopReason(sent.error);
       result.error = sent.error.message;

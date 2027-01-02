@@ -58,13 +58,15 @@ Contexto completo para retomar: `docs/contexto/README.md`.
    Uriel regresa el 12 ene 2027: no armarla antes. Correr `npm ci` primero, porque deslizar entre
    secciones agregó dos dependencias.
 3. **Prueba en el Motorola** con `docs/guia-prueba-noche.md`: folio de $600 con abono de $300 sin
-   duplicar, comprobante sin conexión y pedido completo de recepción a entrega. Hasta que Uriel la
+   duplicar, comprobante sin conexión, cobrar y entregar sin conexión, y pedido completo de recepción a entrega. Hasta que Uriel la
    revise: nada de datos reales.
 4. **Antes de repartir la APK**: una cuenta por persona con sus permisos revisados, y respaldo en USB
    de la llave de firma y de la autoridad del certificado.
 5. **Después**: asignar trabajo desde el celular, leer el QR con la cámara, reportes. Las capturas de
    pantalla automáticas necesitan `react-native-web` (dependencia nueva): esperar permiso de Uriel.
 6. Decisiones abiertas de la Fase 3: ver el final de `docs/plan-fase3.md`.
+7. **Actualizar Office 8-Bit en ROCKET**, con respaldo antes: la versión instalada (52daded) no manda la meta de
+   la semana (`goal_minor`), que la de GitHub sí trae.
 
 ## Informe final (en español sencillo)
 
